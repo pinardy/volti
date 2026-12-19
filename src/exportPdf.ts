@@ -1,0 +1,167 @@
+import {
+  LineCapStyle,
+  LineJoinStyle,
+  PDFDocument,
+  PDFName,
+  StandardFonts,
+  appendQuadraticCurve,
+  closePath,
+  fill,
+  setFillingColor,
+  concatTransformationMatrix,
+  lineTo,
+  moveTo,
+  popGraphicsState,
+  pushGraphicsState,
+  rgb,
+  setGraphicsState,
+  setLineCap,
+  setLineJoin,
+  setLineWidth,
+  setStrokingColor,
+  stroke,
+  type PDFFont,
+  type PDFOperator,
+  type PDFPage,
+} from 'pdf-lib';
+import { getAllItems, getFile } from './db';
+import { saveFile } from './files';
+import { hasPressure, inkOutline } from './geometry';
+import { loadDoc } from './pdf';
+import { STAMP_BY_KIND, stampFontCss, stampStrokeWidth } from './stamps';
+import { layerOf, layersOf, type Item, type Score } from './types';
+
+function color(hex: string) {
+  const n = parseInt(hex.slice(1), 16);
+  return rgb(((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255);
+}
+
+function smoothPath(p: number[]): PDFOperator[] {
+  const ops = [moveTo(p[0], p[1])];
+  if (p.length < 4) return [...ops, lineTo(p[0] + 0.01, p[1])];
+  for (let i = 2; i < p.length - 2; i += 2) {
+    ops.push(appendQuadraticCurve(p[i], p[i + 1], (p[i] + p[i + 2]) / 2, (p[i + 1] + p[i + 3]) / 2));
+  }
+  ops.push(lineTo(p[p.length - 2], p[p.length - 1]));
+  return ops;
+}
+
+function strokeOps(points: number[], hex: string, width: number, smooth: boolean): PDFOperator[] {
+  const path: PDFOperator[] = smooth ? smoothPath(points) : [];
+  if (!smooth) for (let i = 0; i < points.length; i += 2) path.push((i ? lineTo : moveTo)(points[i], points[i + 1]));
+  return [setStrokingColor(color(hex)), setLineWidth(width), setLineCap(LineCapStyle.Round), setLineJoin(LineJoinStyle.Round), ...path, stroke()];
+}
+
+/** Characters outside the built-in fonts' range (e.g. Chinese) are drawn as an image instead. */
+function encodable(font: PDFFont, text: string) {
+  try {
+    font.encodeText(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function drawTextAsImage(pdf: PDFDocument, page: PDFPage, text: string, x: number, baseline: number, size: number, hex: string, css: { fontFamily: string; fontWeight?: number; fontStyle?: string }, centred: boolean) {
+  const k = 4;
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d')!;
+  const font = `${css.fontStyle ?? 'normal'} ${css.fontWeight ?? 400} ${size * k}px ${css.fontFamily}`;
+  ctx.font = font;
+  const width = Math.ceil(ctx.measureText(text).width) + 8;
+  canvas.width = width;
+  canvas.height = Math.ceil(size * k * 1.5);
+  ctx.font = font;
+  ctx.fillStyle = hex;
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillText(text, 4, size * k * 1.1);
+  const image = await pdf.embedPng(canvas.toDataURL('image/png'));
+  const w = canvas.width / k;
+  const h = canvas.height / k;
+  const left = (centred ? x - w / 2 : x) - 4 / k;
+  // The page is drawn in a y-down space; flip locally so the image is upright.
+  page.pushOperators(pushGraphicsState(), concatTransformationMatrix(1, 0, 0, -1, left, baseline - size * 1.1 + h));
+  page.drawImage(image, { x: 0, y: 0, width: w, height: h });
+  page.pushOperators(popGraphicsState());
+}
+
+async function drawText(pdf: PDFDocument, page: PDFPage, font: PDFFont, text: string, x: number, baseline: number, size: number, hex: string, css: { fontFamily: string; fontWeight?: number; fontStyle?: string }, centred: boolean) {
+  if (!encodable(font, text)) return drawTextAsImage(pdf, page, text, x, baseline, size, hex, css, centred);
+  const left = centred ? x - font.widthOfTextAtSize(text, size) / 2 : x;
+  page.pushOperators(pushGraphicsState(), concatTransformationMatrix(1, 0, 0, -1, left, baseline));
+  page.drawText(text, { x: 0, y: 0, size, font, color: color(hex) });
+  page.pushOperators(popGraphicsState());
+}
+
+/** Build a copy of the score's PDF with every annotation drawn into it. */
+export async function buildAnnotatedPdf(score: Score): Promise<Uint8Array> {
+  const bytes = await getFile(score.id);
+  if (!bytes) throw new Error('The file for this score is no longer stored on this device.');
+  const pdf = await PDFDocument.load(bytes, { ignoreEncryption: true });
+  const reader = await loadDoc(score.id);
+  const helvetica = await pdf.embedFont(StandardFonts.Helvetica);
+  const fonts = {
+    sans: await pdf.embedFont(StandardFonts.HelveticaBold),
+    serif: await pdf.embedFont(StandardFonts.TimesRomanBold),
+    'serif-italic': await pdf.embedFont(StandardFonts.TimesRomanBoldItalic),
+  };
+  const pages = pdf.getPages();
+  // Only the layers that are showing go into the copy.
+  const hidden = new Set(layersOf(score).filter((l) => !l.visible).map((l) => l.id));
+
+  for (const record of await getAllItems(score.id)) {
+    const page = pages[record.page - 1];
+    if (!page || !record.items.length) continue;
+
+    // Annotations are stored in the upright, y-down space PDF.js displays.
+    // Invert that view transform so they land correctly on rotated or cropped pages too.
+    const [a, b, c, d, e, f] = (await reader.getPage(record.page)).getViewport({ scale: 1 }).transform;
+    const det = a * d - b * c;
+    const highlight = page.node.newExtGState('VoltiHighlight', pdf.context.obj({ Type: 'ExtGState', CA: 0.55, ca: 0.55, BM: PDFName.of('Multiply') }));
+
+    page.pushOperators(pushGraphicsState(), concatTransformationMatrix(d / det, -b / det, -c / det, a / det, (c * f - d * e) / det, (b * e - a * f) / det));
+    const shown = record.items.filter((i) => !hidden.has(layerOf(i)));
+    const ordered: Item[] = [...shown.filter((i) => i.type === 'stroke' && i.tool === 'highlighter'), ...shown.filter((i) => !(i.type === 'stroke' && i.tool === 'highlighter'))];
+    for (const item of ordered) {
+      if (item.type === 'stroke') {
+        page.pushOperators(pushGraphicsState());
+        if (item.tool === 'highlighter') page.pushOperators(setGraphicsState(highlight));
+        if (hasPressure(item)) {
+          // Pressure strokes are filled outlines, exactly as drawn on screen.
+          const poly = inkOutline(item.points, item.pressure!, item.width);
+          if (poly.length > 2) {
+            page.pushOperators(setFillingColor(color(item.color)), moveTo(poly[0][0], poly[0][1]), ...poly.slice(1).map(([x, y]) => lineTo(x, y)), closePath(), fill());
+          }
+        } else page.pushOperators(...strokeOps(item.points, item.color, item.width, !item.straight));
+        page.pushOperators(popGraphicsState());
+      } else if (item.type === 'image') {
+        const image = await pdf.embedPng(item.src);
+        // Flip locally so the picture is upright in the page's y-down space.
+        page.pushOperators(pushGraphicsState(), concatTransformationMatrix(1, 0, 0, -1, item.x, item.y + item.h));
+        page.drawImage(image, { x: 0, y: 0, width: item.w, height: item.h });
+        page.pushOperators(popGraphicsState());
+      } else if (item.type === 'text') {
+        await drawText(pdf, page, helvetica, item.text, item.x, item.y, item.size, item.color, { fontFamily: 'Helvetica, Arial, sans-serif' }, false);
+      } else {
+        const def = STAMP_BY_KIND[item.kind];
+        if (!def) continue;
+        if (def.text) {
+          const size = item.size * (def.scale ?? 1);
+          await drawText(pdf, page, fonts[def.font ?? 'sans'], def.text, item.x, item.y + size * 0.33, size, item.color, stampFontCss(def.font), true);
+        } else {
+          for (const line of def.lines ?? []) {
+            const points = line.map((n, i) => n * item.size + (i % 2 ? item.y : item.x));
+            page.pushOperators(pushGraphicsState(), ...strokeOps(points, item.color, stampStrokeWidth(item.size), false), popGraphicsState());
+          }
+        }
+      }
+    }
+    page.pushOperators(popGraphicsState());
+  }
+  return pdf.save();
+}
+
+export async function exportAnnotatedPdf(score: Score) {
+  const bytes = await buildAnnotatedPdf(score);
+  await saveFile(new Blob([bytes as BlobPart], { type: 'application/pdf' }), `${score.name} (annotated).pdf`);
+}

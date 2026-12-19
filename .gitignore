@@ -1,0 +1,18 @@
+# Dependencies and build output
+node_modules/
+dist/
+
+# Copied from node_modules by scripts/copy-pdfjs-assets.mjs before each dev or build run
+public/pdfjs/
+public/models/
+
+# OS and editor files
+.DS_Store
+*.log
+.vscode/
+.idea/
+
+# Local environment and Claude Code settings
+.env
+.env.*
+.claude/settings.local.json

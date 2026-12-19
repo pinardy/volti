@@ -1,0 +1,175 @@
+/** All page coordinates are PDF points in the page's upright (rotated) view, origin top-left. */
+
+export type Tool = 'pen' | 'highlighter' | 'eraser' | 'shape' | 'text' | 'stamp' | 'select' | 'snip' | 'link';
+
+export type ShapeKind = 'line' | 'arrow' | 'rect' | 'ellipse' | 'cresc' | 'dim';
+export type EraserMode = 'whole' | 'part';
+export type PaperMode = 'white' | 'sepia' | 'night';
+/** Colour of the bars and panels around the page. */
+export type Theme = 'dark' | 'light' | 'auto';
+
+export interface StrokeItem {
+  id: string;
+  type: 'stroke';
+  tool: 'pen' | 'highlighter';
+  color: string;
+  width: number;
+  /** Flat list: x0, y0, x1, y1, ... */
+  points: number[];
+  /** Stylus pressure per point (0–1). Present only for pressure-sensitive pen strokes. */
+  pressure?: number[];
+  /** Drawn as straight segments (shapes) instead of a smoothed curve. */
+  straight?: boolean;
+}
+
+export interface TextItem {
+  id: string;
+  type: 'text';
+  x: number;
+  /** Baseline of the text. */
+  y: number;
+  text: string;
+  size: number;
+  color: string;
+}
+
+export interface StampItem {
+  id: string;
+  type: 'stamp';
+  kind: string;
+  /** Centre of the stamp. */
+  x: number;
+  y: number;
+  size: number;
+  color: string;
+}
+
+/** A copied piece of a page (from the snip tool), pasted as a picture. */
+export interface ImageItem {
+  id: string;
+  type: 'image';
+  /** Top-left corner and size, in points. */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** PNG data URL. */
+  src: string;
+}
+
+/** Every marking belongs to a layer; markings saved before layers existed belong to the first one. */
+export type Item = (StrokeItem | TextItem | StampItem | ImageItem) & { layer?: string };
+
+export interface Layer {
+  id: string;
+  name: string;
+  visible: boolean;
+}
+
+export const DEFAULT_LAYER = 'mine';
+
+export function defaultLayers(): Layer[] {
+  return [
+    { id: DEFAULT_LAYER, name: 'My markings', visible: true },
+    { id: 'teacher', name: 'Teacher', visible: true },
+    { id: 'performance', name: 'Performance', visible: true },
+  ];
+}
+
+/** A drawing saved as a reusable stamp: its markings, centred on (0, 0). */
+export interface CustomStamp {
+  id: string;
+  name: string;
+  items: Item[];
+}
+
+export type Layout = 'pages' | 'scroll';
+
+/** Margins to hide, as fractions of the page's width and height. */
+export interface Crop {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}
+
+export interface Bookmark {
+  id: string;
+  page: number;
+  title: string;
+}
+
+export interface PagePoint {
+  page: number;
+  x: number;
+  y: number;
+}
+
+export interface JumpLink {
+  id: string;
+  label: string;
+  from: PagePoint;
+  to: PagePoint;
+}
+
+export interface Score {
+  id: string;
+  name: string;
+  pageCount: number;
+  addedAt: number;
+  bytes: number;
+  lastPage: number;
+  bookmarks: Bookmark[];
+  links: JumpLink[];
+  composer?: string;
+  tags?: string[];
+  openedAt?: number;
+  /** Margins hidden while reading (all pages). Absent or null: the whole page is shown. */
+  crop?: Crop | null;
+  /** Margins for single pages, overriding `crop`. */
+  pageCrops?: Record<number, Crop>;
+  layers?: Layer[];
+  /** Layer that new markings go on. */
+  activeLayer?: string;
+  /** Auto-scroll speed in pages a minute. */
+  scrollSpeed?: number;
+  /** Bumped when the pages are edited, so cached pictures of the old pages are dropped. */
+  rev?: number;
+}
+
+export interface Setlist {
+  id: string;
+  name: string;
+  scoreIds: string[];
+}
+
+export interface Settings {
+  /** Show two pages side by side when the tablet is in landscape. */
+  twoPages: boolean;
+  /** Turn half a page at a time (portrait / single-page view). */
+  halfTurns: boolean;
+  /** Turning past the last page moves on to the next tab. */
+  continueTabs: boolean;
+  /**
+   * Only a stylus (or a mouse) can add, move or erase markings. Fingers and a
+   * resting palm still zoom and turn pages, but never touch the ink.
+   */
+  stylusOnly: boolean;
+  /** Page colour: plain white, warm sepia, or inverted for dark rooms. */
+  paper: PaperMode;
+  /** Dark or light bars, or whichever the device is set to. */
+  theme: Theme;
+  /** Turn page by page, or scroll through one long column. */
+  layout: Layout;
+}
+
+export interface Position {
+  page: number;
+  /** Half-turn state: the top half already shows the next page. */
+  half: boolean;
+}
+
+export const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+
+export const layersOf = (score: { layers?: Layer[] }) => (score.layers?.length ? score.layers : defaultLayers());
+export const layerOf = (item: Item) => item.layer ?? DEFAULT_LAYER;

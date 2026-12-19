@@ -1,0 +1,483 @@
+import { useEffect, useState } from 'react';
+import { usePresence } from '../presence';
+import { startReorder } from '../reorder';
+import { Cover } from './Cover';
+import { pickPdfs } from '../files';
+import { useStore } from '../store';
+import type { Score, Setlist } from '../types';
+import { backUpLibrary, restoreLibrary } from '../backup';
+import { pickFile } from '../files';
+import { Icon } from './Icon';
+
+function megabytes(bytes: number) {
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  if (bytes < 1024 ** 3) return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+  return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
+}
+
+/** Delete button that asks once more in place, instead of a system dialog. */
+export function DeleteButton({ label, onDelete }: { label: string; onDelete(): void }) {
+  const [armed, setArmed] = useState(false);
+  useEffect(() => {
+    if (!armed) return;
+    const timer = setTimeout(() => setArmed(false), 3500);
+    return () => clearTimeout(timer);
+  }, [armed]);
+  return armed ? (
+    <button className="btn btn-danger" onClick={onDelete} autoFocus>
+      Delete
+    </button>
+  ) : (
+    <button className="icon-btn" aria-label={label} onClick={() => setArmed(true)}>
+      <Icon name="trash" size={20} />
+    </button>
+  );
+}
+
+function RenameForm({ value, label, onSave, onCancel }: { value: string; label: string; onSave(name: string): void; onCancel(): void }) {
+  const [name, setName] = useState(value);
+  return (
+    <form
+      className="inline-form row-rename"
+      onSubmit={(e) => {
+        e.preventDefault();
+        onSave(name);
+      }}
+    >
+      <input autoFocus value={name} aria-label={label} onChange={(e) => setName(e.currentTarget.value)} onKeyDown={(e) => e.key === 'Escape' && onCancel()} />
+      <button className="btn btn-primary" type="submit">
+        Save
+      </button>
+      <button className="btn" type="button" onClick={onCancel}>
+        Cancel
+      </button>
+    </form>
+  );
+}
+
+type Sort = 'name' | 'composer' | 'opened' | 'added';
+
+function DetailsForm({ score, onDone }: { score: Score; onDone(): void }) {
+  const updateScore = useStore((s) => s.updateScore);
+  const removeScore = useStore((s) => s.removeScore);
+  const [name, setName] = useState(score.name);
+  const [composer, setComposer] = useState(score.composer ?? '');
+  const [tags, setTags] = useState((score.tags ?? []).join(', '));
+  return (
+    <form
+      className="details-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        updateScore(score.id, { name, composer, tags: tags.split(',') });
+        onDone();
+      }}
+    >
+      <label>
+        Title
+        <input autoFocus value={name} onChange={(e) => setName(e.currentTarget.value)} />
+      </label>
+      <label>
+        Composer
+        <input value={composer} onChange={(e) => setComposer(e.currentTarget.value)} placeholder="For example Elgar" />
+      </label>
+      <label>
+        Tags
+        <input value={tags} onChange={(e) => setTags(e.currentTarget.value)} placeholder="Separate with commas, for example Grade 6, recital" />
+      </label>
+      <p className="details-info">
+        {score.pageCount} {score.pageCount === 1 ? 'page' : 'pages'}, {megabytes(score.bytes)}
+      </p>
+      <div className="tool-row">
+        <button className="btn btn-primary" type="submit">
+          Save
+        </button>
+        <button className="btn" type="button" onClick={onDone}>
+          Cancel
+        </button>
+        <button className="icon-btn delete-slot" type="button" aria-label={`Delete ${score.name}`} data-tip="Delete"
+          onClick={() => {
+            onDone();
+            void removeScore(score.id);
+          }}
+        >
+          <Icon name="trash" size={20} />
+        </button>
+      </div>
+    </form>
+  );
+}
+
+const DAY = 24 * 60 * 60 * 1000;
+
+/** How many scores are in no backup yet, and whether it is time to say so. */
+function useBackupState() {
+  const scores = useStore((s) => s.scores);
+  const lastBackupAt = useStore((s) => s.lastBackupAt);
+  const snoozedUntil = useStore((s) => s.backupSnoozedUntil);
+  const all = Object.values(scores);
+  const fresh = all.filter((s) => s.addedAt > (lastBackupAt ?? 0));
+  const oldest = Math.min(...fresh.map((s) => s.addedAt));
+  // Speak up after five new scores, or when even one has gone a month without a backup.
+  const due = fresh.length >= 5 || (fresh.length > 0 && Date.now() - oldest > 30 * DAY);
+  return { total: all.length, bytes: all.reduce((n, s) => n + s.bytes, 0), fresh: fresh.length, lastBackupAt, due, nudge: due && Date.now() > snoozedUntil };
+}
+
+function ago(time: number) {
+  const days = Math.floor((Date.now() - time) / DAY);
+  if (days < 1) return 'today';
+  if (days < 2) return 'yesterday';
+  if (days < 14) return `${days} days ago`;
+  if (days < 60) return `${Math.floor(days / 7)} weeks ago`;
+  return `${Math.floor(days / 30)} months ago`;
+}
+
+function Scores({ onBackUp }: { onBackUp(): void }) {
+  const backup = useBackupState();
+  const scores = useStore((s) => s.scores);
+  const tabs = useStore((s) => s.tabs);
+  const { openScore } = useStore.getState();
+  const [editing, setEditing] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
+  const [sort, setSort] = useState<Sort>('name');
+  const [tag, setTag] = useState<string | null>(null);
+
+  const all = Object.values(scores);
+  if (!all.length) {
+    return <p className="empty">No scores yet. Add PDF files or scan paper music, and they are kept on this device so they open without a connection.</p>;
+  }
+  const allTags = [...new Set(all.flatMap((s) => s.tags ?? []))].sort((a, b) => a.localeCompare(b));
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const list = all
+    .filter((s) => !tag || s.tags?.includes(tag))
+    .filter((s) => {
+      const hay = [s.name, s.composer ?? '', ...(s.tags ?? [])].join(' ').toLowerCase();
+      return words.every((w) => hay.includes(w));
+    })
+    .sort((a, b) => {
+      if (sort === 'composer') return (a.composer || '\uffff').localeCompare(b.composer || '\uffff') || a.name.localeCompare(b.name);
+      if (sort === 'opened') return (b.openedAt ?? 0) - (a.openedAt ?? 0);
+      if (sort === 'added') return b.addedAt - a.addedAt;
+      return a.name.localeCompare(b.name);
+    });
+
+  return (
+    <>
+      <div className="search-row">
+        <label className="search">
+          <Icon name="search" size={18} />
+          <input type="search" value={query} onChange={(e) => setQuery(e.currentTarget.value)} placeholder="Search titles, composers, tags" aria-label="Search scores" />
+        </label>
+        <select value={sort} onChange={(e) => setSort(e.currentTarget.value as Sort)} aria-label="Sort scores">
+          <option value="name">Title</option>
+          <option value="composer">Composer</option>
+          <option value="opened">Recently opened</option>
+          <option value="added">Recently added</option>
+        </select>
+      </div>
+      {allTags.length > 0 && (
+        <div className="chips" role="group" aria-label="Filter by tag">
+          {allTags.map((t) => (
+            <button key={t} className={`chip${tag === t ? ' is-on' : ''}`} aria-pressed={tag === t} onClick={() => setTag(tag === t ? null : t)}>
+              {t}
+            </button>
+          ))}
+        </div>
+      )}
+      {backup.nudge && (
+        <div className="notice" role="status">
+          <p>
+            {backup.fresh} {backup.fresh === 1 ? 'score is' : 'scores are'} not in a backup yet. They live only on this device.
+          </p>
+          <button className="btn btn-primary" onClick={onBackUp}>
+            Back up
+          </button>
+          <button className="btn" onClick={() => useStore.getState().snoozeBackup()}>
+            Later
+          </button>
+        </div>
+      )}
+      {!list.length && <p className="empty">No scores match. Try fewer words, or clear the tag filter.</p>}
+      <ul className="covers">
+        {list.map((score) =>
+          editing === score.id ? (
+            <li key={score.id} className="cover-card is-editing">
+              <DetailsForm score={score} onDone={() => setEditing(null)} />
+            </li>
+          ) : (
+            <li key={score.id} className="cover-card">
+              <button className="cover-main" onClick={() => openScore(score.id)} aria-label={`Open ${score.name}${tabs.includes(score.id) ? ', already open' : ''}`}>
+                <Cover score={score} />
+                {tabs.includes(score.id) && <span className="cover-badge">Open</span>}
+              </button>
+              <div className="cover-meta">
+                <div className="cover-text">
+                  <span className="cover-title">{score.name}</span>
+                  <span className="cover-sub">{score.composer || `${score.pageCount} ${score.pageCount === 1 ? 'page' : 'pages'}`}</span>
+                </div>
+                <button className="icon-btn" aria-label={`Details of ${score.name}`} onClick={() => setEditing(score.id)}>
+                  <Icon name="more" size={20} />
+                </button>
+              </div>
+            </li>
+          ),
+        )}
+      </ul>
+    </>
+  );
+}
+
+function SetlistCard({ setlist }: { setlist: Setlist }) {
+  const scores = useStore((s) => s.scores);
+  const { openSetlist, renameSetlist, removeSetlist, addToSetlist, removeFromSetlist, moveInSetlist } = useStore.getState();
+  const last = setlist.scoreIds.length - 1;
+  const [open, setOpen] = useState(setlist.scoreIds.length === 0);
+  const [renaming, setRenaming] = useState(false);
+  const available = Object.values(scores).sort((a, b) => a.name.localeCompare(b.name));
+
+  return (
+    <li className="setlist">
+      {renaming ? (
+        <div className="row">
+          <RenameForm
+            value={setlist.name}
+            label={`New name for ${setlist.name}`}
+            onCancel={() => setRenaming(false)}
+            onSave={(name) => {
+              renameSetlist(setlist.id, name);
+              setRenaming(false);
+            }}
+          />
+        </div>
+      ) : (
+        <div className="row">
+          <button className="row-main" aria-expanded={open} onClick={() => setOpen(!open)}>
+            <span className="row-title">{setlist.name}</span>
+            <span className="row-sub">
+              {setlist.scoreIds.length} {setlist.scoreIds.length === 1 ? 'score' : 'scores'}
+            </span>
+          </button>
+          <button className="btn btn-primary" disabled={!setlist.scoreIds.length} onClick={() => openSetlist(setlist.id)}>
+            Open as tabs
+          </button>
+        </div>
+      )}
+      {open && (
+        <div className="setlist-body">
+          <ol className="rows">
+            {setlist.scoreIds.map((scoreId, index) => (
+              <li key={`${scoreId}-${index}`} className="row row-compact">
+                <button
+                  className="icon-btn drag-handle"
+                  aria-label={`Move ${scores[scoreId]?.name ?? 'score'}. Drag, or use the up and down arrow keys.`}
+                  data-tip="Drag to reorder"
+                  disabled={last < 1}
+                  onPointerDown={(e) => {
+                    const row = e.currentTarget.closest<HTMLElement>('.row')!;
+                    startReorder(e, { item: row, container: row.parentElement!, selector: ':scope > .row', axis: 'y', onDrop: (from, to) => moveInSetlist(setlist.id, from, to) });
+                  }}
+                  onKeyDown={(e) => {
+                    const to = e.key === 'ArrowUp' ? index - 1 : e.key === 'ArrowDown' ? index + 1 : -1;
+                    if (to < 0 || to > last) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    moveInSetlist(setlist.id, index, to);
+                    // Keep hold of the same score, which now sits in another row.
+                    const list = e.currentTarget.closest('ol')!;
+                    requestAnimationFrame(() => list.querySelectorAll<HTMLElement>('.drag-handle')[to]?.focus());
+                  }}
+                >
+                  <Icon name="grip" size={20} />
+                </button>
+                <span className="row-index">{index + 1}</span>
+                <span className="row-title">{scores[scoreId]?.name ?? 'Deleted score'}</span>
+                <button className="icon-btn" aria-label="Remove from setlist" onClick={() => removeFromSetlist(setlist.id, index)}>
+                  <Icon name="close" size={20} />
+                </button>
+              </li>
+            ))}
+          </ol>
+          <div className="setlist-tools">
+            <select
+              aria-label={`Add a score to ${setlist.name}`}
+              value=""
+              disabled={!available.length}
+              onChange={(e) => {
+                if (e.currentTarget.value) addToSetlist(setlist.id, e.currentTarget.value);
+              }}
+            >
+              <option value="">{available.length ? 'Add a score…' : 'Add PDFs to the library first'}</option>
+              {available.map((score) => (
+                <option key={score.id} value={score.id}>
+                  {score.name}
+                </option>
+              ))}
+            </select>
+            <button className="icon-btn" aria-label={`Rename ${setlist.name}`} onClick={() => setRenaming(true)}>
+              <Icon name="rename" size={20} />
+            </button>
+            <DeleteButton label={`Delete ${setlist.name}`} onDelete={() => removeSetlist(setlist.id)} />
+          </div>
+        </div>
+      )}
+    </li>
+  );
+}
+
+function Setlists() {
+  const setlists = useStore((s) => s.setlists);
+  const createSetlist = useStore((s) => s.createSetlist);
+  const [name, setName] = useState('');
+
+  return (
+    <>
+      <form
+        className="inline-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          createSetlist(name);
+          setName('');
+        }}
+      >
+        <input value={name} onChange={(e) => setName(e.currentTarget.value)} placeholder="Name, for example Sunday rehearsal" aria-label="New setlist name" />
+        <button className="btn" type="submit">
+          Create setlist
+        </button>
+      </form>
+      {setlists.length ? (
+        <ul className="rows">
+          {setlists.map((setlist) => (
+            <SetlistCard key={setlist.id} setlist={setlist} />
+          ))}
+        </ul>
+      ) : (
+        <p className="empty">A setlist is an ordered group of scores. Opening one puts each score in its own tab, in playing order.</p>
+      )}
+    </>
+  );
+}
+
+function BackupRow() {
+  const { reloadLibrary, showToast, markBackedUp } = useStore.getState();
+  const state = useBackupState();
+  const [busy, setBusy] = useState<'backup' | 'restore' | null>(null);
+  const [quota, setQuota] = useState<number | null>(null);
+  useEffect(() => {
+    void navigator.storage
+      ?.estimate?.()
+      .then((e) => setQuota(e.quota && e.usage !== undefined ? e.quota - e.usage : null))
+      .catch(() => {});
+  }, [state.bytes]);
+
+  let status = 'Nothing to back up yet.';
+  if (state.total) {
+    if (!state.lastBackupAt) status = 'Never backed up from this device.';
+    else {
+      status = `Last backup: ${ago(state.lastBackupAt)}.`;
+      status += state.fresh ? ` ${state.fresh} ${state.fresh === 1 ? 'score' : 'scores'} added since.` : ' Every score is in it.';
+    }
+  }
+
+  return (
+    <div className="backup-row">
+      <p className={`backup-status${state.due ? ' is-due' : ''}`}>{status}</p>
+      <p>Scores live only on this device. Keep a backup file somewhere safe, and use it to move to a new tablet. Markings added since the last backup are only saved by making a new one.</p>
+      <div className="tool-row">
+        <button
+          className={`btn${state.due ? ' btn-primary' : ''}`}
+          disabled={!!busy || !state.total}
+          onClick={async () => {
+            setBusy('backup');
+            try {
+              const { count, saved } = await backUpLibrary();
+              if (saved) {
+                markBackedUp();
+                showToast(`Backup ready: ${count} ${count === 1 ? 'score' : 'scores'}.`);
+              }
+            } catch {
+              showToast('The backup could not be made. Check that the device has free space.');
+            } finally {
+              setBusy(null);
+            }
+          }}
+        >
+          <Icon name="download" size={18} />
+          {busy === 'backup' ? 'Backing up…' : 'Back up library'}
+        </button>
+        <button
+          className="btn"
+          disabled={!!busy}
+          onClick={async () => {
+            const [file] = await pickFile('.zip,application/zip');
+            if (!file) return;
+            setBusy('restore');
+            try {
+              const r = await restoreLibrary(file);
+              await reloadLibrary();
+              const parts = [`Restored ${r.added} ${r.added === 1 ? 'score' : 'scores'}`];
+              if (r.setlists) parts.push(`${r.setlists} ${r.setlists === 1 ? 'setlist' : 'setlists'}`);
+              let text = parts.join(' and ') + '.';
+              if (r.skipped) text += ` ${r.skipped} already here ${r.skipped === 1 ? 'was' : 'were'} left as ${r.skipped === 1 ? 'it was' : 'they were'}.`;
+              showToast(text);
+            } catch (error) {
+              showToast(error instanceof Error ? error.message : 'The backup could not be read.');
+            } finally {
+              setBusy(null);
+            }
+          }}
+        >
+          <Icon name="upload" size={18} />
+          {busy === 'restore' ? 'Restoring…' : 'Restore from backup'}
+        </button>
+      </div>
+      {state.total > 0 && (
+        <p className="details-info">
+          {state.total} {state.total === 1 ? 'score' : 'scores'} using {megabytes(state.bytes)}
+          {quota !== null && `, with room for about ${megabytes(quota)} more`}.
+        </p>
+      )}
+    </div>
+  );
+}
+
+export function LibraryPanel() {
+  const open = useStore((s) => s.panel === 'library');
+  const setPanel = useStore((s) => s.setPanel);
+  const [view, setView] = useState<'scores' | 'setlists' | 'backup'>('scores');
+  const backupDue = useBackupState().due;
+  const paper = useStore((s) => s.settings.paper);
+  const { mounted, closing } = usePresence(open);
+  if (!mounted) return null;
+
+  return (
+    <div className={`presence${closing ? ' is-closing' : ''}`}>
+      <div className="scrim" onClick={() => setPanel(null)} />
+      <aside className={`drawer drawer-left drawer-library paper-${paper}`} aria-label="Library">
+        <div className="drawer-head">
+          <h2>Library</h2>
+          <button className="icon-btn" aria-label="Scan paper music" data-tip="Scan paper music" onClick={() => setPanel('scan')}>
+            <Icon name="camera" />
+          </button>
+          <button className="btn btn-primary" onClick={pickPdfs}>
+            Add PDFs
+          </button>
+          <button className="icon-btn" aria-label="Close library" onClick={() => setPanel(null)}>
+            <Icon name="close" />
+          </button>
+        </div>
+        <div className="segments" role="tablist">
+          <button role="tab" aria-selected={view === 'scores'} className={view === 'scores' ? 'is-on' : ''} onClick={() => setView('scores')}>
+            Scores
+          </button>
+          <button role="tab" aria-selected={view === 'setlists'} className={view === 'setlists' ? 'is-on' : ''} onClick={() => setView('setlists')}>
+            Setlists
+          </button>
+          <button role="tab" aria-selected={view === 'backup'} className={view === 'backup' ? 'is-on' : ''} onClick={() => setView('backup')}>
+            Backup
+            {backupDue && <span className="dot" aria-label="Backup is due" />}
+          </button>
+        </div>
+        <div className="drawer-body">{view === 'scores' ? <Scores onBackUp={() => setView('backup')} /> : view === 'setlists' ? <Setlists /> : <BackupRow />}</div>
+      </aside>
+    </div>
+  );
+}

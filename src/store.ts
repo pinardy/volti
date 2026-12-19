@@ -1,0 +1,848 @@
+import { create } from 'zustand';
+import * as db from './db';
+import { scrollBus } from './gestures';
+import { forgetDoc, inspectPdf, releaseDoc } from './pdf';
+import { forgetCover } from './covers';
+import { DEFAULT_LAYER, layersOf, uid, type CustomStamp, type Layer, type Bookmark, type EraserMode, type Item, type JumpLink, type PagePoint, type Position, type Score, type Setlist, type Settings, type ShapeKind, type Tool } from './types';
+
+export const INK_COLORS = ['#1f2023', '#c8362b', '#2456c9', '#1d8a4e', '#8a3fc9'];
+export const HIGHLIGHT_COLORS = ['#ffd60a', '#ff9a3d', '#62d874', '#5cbcff', '#ff7ab8'];
+export const PEN_WIDTHS = [1.1, 2, 3.4];
+export const HIGHLIGHT_WIDTHS = [8, 13, 20];
+export const TEXT_SIZES = [10, 14, 20];
+export const STAMP_SIZES = [13, 18, 26];
+
+const DEFAULT_SETTINGS: Settings = { twoPages: true, halfTurns: false, continueTabs: true, stylusOnly: true, paper: 'white', layout: 'pages', theme: 'dark' };
+
+let stylusHints = 0;
+
+/** A readable title from a file name: "Cello-Suite_No-1.pdf" becomes "Cello Suite No 1". */
+export function titleFromFile(fileName: string) {
+  const base = fileName.replace(/\.pdf$/i, '');
+  // Dashes stand in for spaces only when the name has no real ones ("Saint-Saëns The Swan" keeps its dash).
+  const name = base.replace(/\s/.test(base) ? /_+/g : /[_-]+/g, ' ');
+  return name.replace(/\s+/g, ' ').trim() || fileName;
+}
+
+/** File names that say nothing about the music, such as "scan0003" or "IMSLP12345". */
+const EMPTY_NAME = /^(scan|img|image|doc|document|untitled|file|imslp|pdf|new)?[\s\d().-]*$/i;
+/** PDF titles and authors left behind by software, not written by a person. */
+const SOFTWARE_TEXT = /untitled|microsoft word|\bscan|\b(user|admin|owner|unknown)\b|@|\.(pdf|docx?|mus|musx|sib|mscz|indd)$/i;
+const written = (text: string) => text.length >= 2 && text.length <= 80 && !SOFTWARE_TEXT.test(text);
+
+/** Scores deleted moments ago: each entry finishes the deletion, unless it is undone first. */
+const pendingDeletes = new Map<string, () => void>();
+const UNDO_MS = 7000;
+
+/** Finish every deletion that is still waiting for a possible undo. */
+export function flushDeletes() {
+  [...pendingDeletes.values()].forEach((commit) => commit());
+}
+
+function moved<T>(list: T[], from: number, to: number): T[] {
+  if (from === to || from < 0 || to < 0 || from >= list.length || to >= list.length) return list;
+  const next = [...list];
+  next.splice(to, 0, ...next.splice(from, 1));
+  return next;
+}
+
+export const pageKey = (scoreId: string, page: number) => `${scoreId}:${page}`;
+
+export interface ToastAction {
+  label: string;
+  run(): void;
+}
+
+interface UndoStep {
+  page: number;
+  before: Item[];
+  after: Item[];
+}
+
+type Panel = 'library' | 'marks' | 'overview' | 'crop' | 'scan' | 'layers' | 'pages' | null;
+
+export interface Selection {
+  scoreId: string;
+  page: number;
+  ids: string[];
+}
+
+/** Move an item by dx, dy points. */
+export function moveItem(item: Item, dx: number, dy: number): Item {
+  if (item.type === 'stroke') return { ...item, points: item.points.map((n, i) => n + (i % 2 ? dy : dx)) };
+  return { ...item, x: item.x + dx, y: item.y + dy };
+}
+
+/** Scale an item by k around the point (ox, oy). */
+export function scaleItem(item: Item, k: number, ox: number, oy: number): Item {
+  const sx = (x: number) => ox + (x - ox) * k;
+  const sy = (y: number) => oy + (y - oy) * k;
+  if (item.type === 'stroke') return { ...item, width: item.width * k, points: item.points.map((n, i) => (i % 2 ? sy(n) : sx(n))) };
+  if (item.type === 'image') return { ...item, x: sx(item.x), y: sy(item.y), w: item.w * k, h: item.h * k };
+  return { ...item, x: sx(item.x), y: sy(item.y), size: item.size * k };
+}
+
+interface State {
+  ready: boolean;
+  scores: Record<string, Score>;
+  setlists: Setlist[];
+  tabs: string[];
+  activeId: string | null;
+  positions: Record<string, Position>;
+  /** The viewer is currently showing two pages side by side. */
+  spread: boolean;
+  settings: Settings;
+  items: Record<string, Item[]>;
+  history: Record<string, { undo: UndoStep[]; redo: UndoStep[] }>;
+  annotating: boolean;
+  tool: Tool;
+  inkColor: string;
+  highlightColor: string;
+  size: number;
+  stampKind: string;
+  panel: Panel;
+  toolsOpen: boolean;
+  barsVisible: boolean;
+  pendingLink: (PagePoint & { scoreId: string; label: string }) | null;
+  flash: (PagePoint & { scoreId: string; at: number }) | null;
+  toast: { text: string; at: number; action?: ToastAction } | null;
+  /** Progress of an import of several files. */
+  importing: { done: number; total: number } | null;
+  /** When the library was last saved to a backup file on this device. */
+  lastBackupAt: number | null;
+  /** The backup reminder stays quiet until this time. */
+  backupSnoozedUntil: number;
+  /** The one-time picture of the tap zones has been dismissed. */
+  gestureHintSeen: boolean;
+  shapeKind: ShapeKind;
+  eraserMode: EraserMode;
+  selection: Selection | null;
+  /** Copied markings (and snipped page pieces), in the coordinates of the page they came from. */
+  clipboard: Item[] | null;
+  /** Page the clipboard came from, so pasting back onto it offsets the copy. */
+  clipboardFrom: string | null;
+  /** Performance lock: only page turns and jump links work. */
+  locked: boolean;
+  /** Turn pages by turning your head (front camera). On for this visit only. */
+  faceTurns: boolean;
+  customStamps: CustomStamp[];
+
+  init(): Promise<void>;
+  importFiles(files: File[]): Promise<void>;
+  openScore(id: string): void;
+  closeTab(id: string): void;
+  setActive(id: string): void;
+  stepTab(dir: 1 | -1): void;
+  moveTab(from: number, to: number): void;
+  setPosition(scoreId: string, position: Position): void;
+  goTo(page: number): void;
+  turn(dir: 1 | -1): void;
+  setSpread(spread: boolean): void;
+  updateSettings(patch: Partial<Settings>): void;
+  renameScore(id: string, name: string): void;
+  updateScore(id: string, patch: Partial<Pick<Score, 'name' | 'composer' | 'tags' | 'crop' | 'pageCrops' | 'scrollSpeed'>>): void;
+  /** Carry on into the neighbouring tab (at the end or start of a score). */
+  continueTab(dir: 1 | -1): void;
+  /** Drop everything cached for a score whose pages were just edited. */
+  pagesEdited(scoreId: string): Promise<void>;
+
+  setActiveLayer(scoreId: string, id: string): void;
+  setLayerVisible(scoreId: string, id: string, visible: boolean): void;
+  addLayer(scoreId: string, name: string): string;
+  renameLayer(scoreId: string, id: string, name: string): void;
+  /** Delete a layer and every marking on it. */
+  removeLayer(scoreId: string, id: string): Promise<void>;
+  saveCustomStamp(name: string, items: Item[]): void;
+  deleteCustomStamp(id: string): void;
+  /** Delete a score. It can be brought back from the toast for a few seconds. */
+  removeScore(id: string): Promise<void>;
+  markBackedUp(): void;
+  snoozeBackup(): void;
+  dismissGestureHint(): void;
+  /** Re-read scores and setlists from storage (after a restore). */
+  reloadLibrary(): Promise<void>;
+
+  loadItems(scoreId: string, page: number): Promise<void>;
+  commitItems(scoreId: string, page: number, items: Item[]): void;
+  undo(): void;
+  redo(): void;
+  setSelection(selection: Selection | null): void;
+  copySelection(): void;
+  deleteSelection(): void;
+  duplicateSelection(): void;
+  setClipboard(items: Item[], from: string): void;
+  /** Paste the clipboard onto the current page and select it. */
+  paste(): void;
+
+  addBookmark(title: string): void;
+  removeBookmark(id: string): void;
+  startLink(point: PagePoint): void;
+  setLinkLabel(label: string): void;
+  completeLink(target: PagePoint): void;
+  cancelLink(): void;
+  removeLink(scoreId: string, id: string): void;
+  followLink(scoreId: string, link: JumpLink): void;
+
+  createSetlist(name: string): void;
+  renameSetlist(id: string, name: string): void;
+  removeSetlist(id: string): void;
+  addToSetlist(id: string, scoreId: string): void;
+  removeFromSetlist(id: string, index: number): void;
+  moveInSetlist(id: string, from: number, to: number): void;
+  openSetlist(id: string): void;
+
+  setAnnotating(on: boolean): void;
+  setTool(tool: Tool): void;
+  setColor(color: string): void;
+  setSize(size: number): void;
+  setStampKind(kind: string): void;
+  setShapeKind(kind: ShapeKind): void;
+  setEraserMode(mode: EraserMode): void;
+  setLocked(locked: boolean): void;
+  setFaceTurns(on: boolean): void;
+  setPanel(panel: Panel): void;
+  setToolsOpen(open: boolean): void;
+  setBarsVisible(visible: boolean): void;
+  showToast(text: string, action?: ToastAction): void;
+  /** Explain why a finger left no mark (shown a few times at most, and never once a stylus is in use). */
+  hintStylusOnly(): void;
+}
+
+export const useStore = create<State>((set, get) => {
+  const saveScore = (id: string, patch: Partial<Score>) => {
+    const score = get().scores[id];
+    if (!score) return;
+    const next = { ...score, ...patch };
+    set((s) => ({ scores: { ...s.scores, [id]: next } }));
+    void db.putScore(next);
+  };
+
+  const saveSetlist = (id: string, change: (setlist: Setlist) => Setlist) => {
+    const current = get().setlists.find((s) => s.id === id);
+    if (!current) return;
+    const next = change(current);
+    set((s) => ({ setlists: s.setlists.map((x) => (x.id === id ? next : x)) }));
+    void db.putSetlist(next);
+  };
+
+  const applyStep = (scoreId: string, step: UndoStep, items: Item[]) => {
+    set((s) => ({ items: { ...s.items, [pageKey(scoreId, step.page)]: items } }));
+    void db.putItems(scoreId, step.page, items);
+    const position = get().positions[scoreId];
+    const visible = position && (position.page === step.page || (get().spread && Math.abs(position.page - step.page) <= 1));
+    if (!visible) get().setPosition(scoreId, { page: step.page, half: false });
+  };
+
+  return {
+    ready: false,
+    scores: {},
+    setlists: [],
+    tabs: [],
+    activeId: null,
+    positions: {},
+    spread: false,
+    settings: DEFAULT_SETTINGS,
+    items: {},
+    history: {},
+    annotating: false,
+    tool: 'pen',
+    inkColor: INK_COLORS[0],
+    highlightColor: HIGHLIGHT_COLORS[0],
+    size: 1,
+    stampKind: 'downbow',
+    panel: null,
+    toolsOpen: false,
+    barsVisible: true,
+    pendingLink: null,
+    flash: null,
+    toast: null,
+    importing: null,
+    lastBackupAt: null,
+    backupSnoozedUntil: 0,
+    gestureHintSeen: false,
+    shapeKind: 'line',
+    eraserMode: 'whole',
+    selection: null,
+    clipboard: null,
+    clipboardFrom: null,
+    locked: false,
+    faceTurns: false,
+    customStamps: [],
+
+    async init() {
+      const [scoreList, setlists, session, settings, customStamps, lastBackupAt, backupSnoozedUntil, gestureHintSeen] = await Promise.all([
+        db.getScores(),
+        db.getSetlists(),
+        db.getValue<{ tabs: string[]; activeId: string | null }>('session'),
+        db.getValue<Partial<Settings>>('settings'),
+        db.getValue<CustomStamp[]>('customStamps'),
+        db.getValue<number>('lastBackupAt'),
+        db.getValue<number>('backupSnoozedUntil'),
+        db.getValue<boolean>('gestureHintSeen'),
+      ]);
+      const scores = Object.fromEntries(scoreList.map((s) => [s.id, s]));
+      const tabs = (session?.tabs ?? []).filter((id) => scores[id]);
+      const activeId = session?.activeId && tabs.includes(session.activeId) ? session.activeId : (tabs[0] ?? null);
+      const positions = Object.fromEntries(scoreList.map((s) => [s.id, { page: s.lastPage || 1, half: false }]));
+      set({ ready: true, scores, setlists, tabs, activeId, positions, settings: { ...DEFAULT_SETTINGS, ...settings }, customStamps: customStamps ?? [] });
+      set({ lastBackupAt: lastBackupAt ?? null, backupSnoozedUntil: backupSnoozedUntil ?? 0, gestureHintSeen: !!gestureHintSeen });
+    },
+
+    async importFiles(files) {
+      const added: string[] = [];
+      if (files.length > 1) set({ importing: { done: 0, total: files.length } });
+      for (const [index, file] of files.entries()) {
+        try {
+          const buffer = await file.arrayBuffer();
+          const { pages: pageCount, title, author } = await inspectPdf(buffer);
+          const fromName = titleFromFile(file.name);
+          const score: Score = {
+            id: uid(),
+            // The file name is the title, unless it says nothing and the PDF carries a real one.
+            name: EMPTY_NAME.test(fromName) && written(title) ? title : fromName,
+            ...(written(author) ? { composer: author } : {}),
+            pageCount,
+            addedAt: Date.now(),
+            bytes: buffer.byteLength,
+            lastPage: 1,
+            bookmarks: [],
+            links: [],
+          };
+          await db.putFile(score.id, buffer);
+          await db.putScore(score);
+          set((s) => ({
+            scores: { ...s.scores, [score.id]: score },
+            positions: { ...s.positions, [score.id]: { page: 1, half: false } },
+          }));
+          added.push(score.id);
+        } catch (error) {
+          const full = error instanceof DOMException && error.name === 'QuotaExceededError';
+          get().showToast(full ? `No storage left for “${file.name}”. Delete some scores and try again.` : `“${file.name}” could not be read as a PDF.`);
+        }
+        if (files.length > 1) set({ importing: { done: index + 1, total: files.length } });
+      }
+      set({ importing: null });
+      if (added.length) {
+        set((s) => ({ tabs: [...s.tabs, ...added], activeId: added[0], panel: null }));
+        // Ask the browser not to evict stored scores under storage pressure.
+        navigator.storage?.persist?.().catch(() => {});
+      }
+    },
+
+    openScore(id) {
+      if (!get().scores[id]) return;
+      set((s) => ({ tabs: s.tabs.includes(id) ? s.tabs : [...s.tabs, id], activeId: id, panel: null, selection: null }));
+      saveScore(id, { openedAt: Date.now() });
+    },
+
+    closeTab(id) {
+      const { tabs, activeId } = get();
+      const index = tabs.indexOf(id);
+      if (index < 0) return;
+      const next = tabs.filter((t) => t !== id);
+      releaseDoc(id);
+      set({
+        tabs: next,
+        activeId: activeId === id ? (next[index] ?? next[index - 1] ?? null) : activeId,
+        annotating: next.length ? get().annotating : false,
+        pendingLink: null,
+      });
+    },
+
+    setActive(id) {
+      if (!get().tabs.includes(id)) return;
+      set({ activeId: id, selection: null, pendingLink: get().pendingLink?.scoreId === id ? get().pendingLink : null });
+      if (Date.now() - (get().scores[id]?.openedAt ?? 0) > 60_000) saveScore(id, { openedAt: Date.now() });
+    },
+
+    moveTab(from, to) {
+      set((s) => ({ tabs: moved(s.tabs, from, to) }));
+    },
+
+    stepTab(dir) {
+      const { tabs, activeId } = get();
+      if (!activeId || tabs.length < 2) return;
+      const next = tabs[(tabs.indexOf(activeId) + dir + tabs.length) % tabs.length];
+      get().setActive(next);
+    },
+
+    setPosition(scoreId, position) {
+      const score = get().scores[scoreId];
+      if (!score) return;
+      const page = Math.max(1, Math.min(score.pageCount, Math.round(position.page)));
+      const half = position.half && page < score.pageCount;
+      set((s) => ({ positions: { ...s.positions, [scoreId]: { page, half } } }));
+      if (get().selection?.scoreId === scoreId && get().selection?.page !== page && !(get().spread && Math.abs((get().selection?.page ?? 0) - page) <= 1)) set({ selection: null });
+      if (score.lastPage !== page) saveScore(scoreId, { lastPage: page });
+    },
+
+    goTo(page) {
+      const { activeId } = get();
+      if (activeId) get().setPosition(activeId, { page, half: false });
+    },
+
+    turn(dir) {
+      const { activeId, scores, positions, spread, settings, tabs } = get();
+      if (!activeId) return;
+      if (settings.layout === 'scroll') return scrollBus.emit(dir);
+      const count = scores[activeId].pageCount;
+      const pos = positions[activeId] ?? { page: 1, half: false };
+      const show = (page: number, half = false) => get().setPosition(activeId, { page, half });
+
+      if (spread) {
+        const target = pos.page - ((pos.page - 1) % 2) + dir * 2;
+        if (target >= 1 && target <= count) return show(target);
+      } else if (settings.halfTurns) {
+        if (dir === 1) {
+          if (pos.half) return show(pos.page + 1);
+          if (pos.page < count) return show(pos.page, true);
+        } else {
+          if (pos.half) return show(pos.page);
+          if (pos.page > 1) return show(pos.page - 1, true);
+        }
+      } else {
+        const target = pos.page + dir;
+        if (target >= 1 && target <= count) return show(target);
+      }
+
+      // At the first or last page: carry on into the neighbouring tab.
+      void tabs;
+      get().continueTab(dir);
+    },
+
+    continueTab(dir) {
+      const { activeId, scores, settings, tabs } = get();
+      if (!activeId || !settings.continueTabs) return;
+      const nextId = tabs[tabs.indexOf(activeId) + dir];
+      if (!nextId) return;
+      get().setPosition(nextId, { page: dir === 1 ? 1 : scores[nextId].pageCount, half: false });
+      get().setActive(nextId);
+      get().showToast(scores[nextId].name);
+    },
+
+    async pagesEdited(scoreId) {
+      forgetDoc(scoreId);
+      await get().reloadLibrary();
+      set((s) => {
+        const history = { ...s.history };
+        delete history[scoreId];
+        return { history, selection: null };
+      });
+    },
+
+    setActiveLayer(scoreId, id) {
+      const score = get().scores[scoreId];
+      if (!score) return;
+      saveScore(scoreId, { activeLayer: id, layers: layersOf(score).map((l) => (l.id === id ? { ...l, visible: true } : l)) });
+    },
+
+    setLayerVisible(scoreId, id, visible) {
+      const score = get().scores[scoreId];
+      if (!score) return;
+      saveScore(scoreId, { layers: layersOf(score).map((l) => (l.id === id ? { ...l, visible } : l)) });
+      set({ selection: null });
+    },
+
+    addLayer(scoreId, name) {
+      const score = get().scores[scoreId];
+      const layer: Layer = { id: uid(), name: name.trim() || 'New layer', visible: true };
+      if (score) saveScore(scoreId, { layers: [...layersOf(score), layer] });
+      return layer.id;
+    },
+
+    renameLayer(scoreId, id, name) {
+      const score = get().scores[scoreId];
+      if (score && name.trim()) saveScore(scoreId, { layers: layersOf(score).map((l) => (l.id === id ? { ...l, name: name.trim() } : l)) });
+    },
+
+    async removeLayer(scoreId, id) {
+      const score = get().scores[scoreId];
+      if (!score || id === DEFAULT_LAYER) return;
+      const records = await db.getAllItems(scoreId);
+      await db.replaceAllItems(
+        scoreId,
+        records.map((r) => ({ page: r.page, items: r.items.filter((i) => (i.layer ?? DEFAULT_LAYER) !== id) })),
+      );
+      saveScore(scoreId, {
+        layers: layersOf(score).filter((l) => l.id !== id),
+        activeLayer: score.activeLayer === id ? DEFAULT_LAYER : score.activeLayer,
+      });
+      set((s) => {
+        const items = Object.fromEntries(Object.entries(s.items).filter(([k]) => !k.startsWith(`${scoreId}:`)));
+        const history = { ...s.history };
+        delete history[scoreId];
+        return { items, history, selection: null };
+      });
+    },
+
+    saveCustomStamp(name, items) {
+      const stamp: CustomStamp = { id: uid(), name: name.trim() || 'My stamp', items };
+      const customStamps = [...get().customStamps, stamp];
+      set({ customStamps, stampKind: `custom:${stamp.id}` });
+      void db.setValue('customStamps', customStamps);
+      get().showToast(`Saved “${stamp.name}” to your stamps.`);
+    },
+
+    deleteCustomStamp(id) {
+      const customStamps = get().customStamps.filter((s) => s.id !== id);
+      set({ customStamps, stampKind: get().stampKind === `custom:${id}` ? 'downbow' : get().stampKind });
+      void db.setValue('customStamps', customStamps);
+    },
+
+    setSpread(spread) {
+      if (get().spread !== spread) set({ spread });
+    },
+
+    updateSettings(patch) {
+      const settings = { ...get().settings, ...patch };
+      set({ settings });
+      void db.setValue('settings', settings);
+      if (patch.halfTurns === false) {
+        set((s) => ({
+          positions: Object.fromEntries(Object.entries(s.positions).map(([id, p]) => [id, { ...p, half: false }])),
+        }));
+      }
+    },
+
+    renameScore(id, name) {
+      if (name.trim()) saveScore(id, { name: name.trim() });
+    },
+
+    updateScore(id, patch) {
+      const clean = { ...patch };
+      if (clean.name !== undefined) {
+        clean.name = clean.name.trim();
+        if (!clean.name) delete clean.name;
+      }
+      if (clean.composer !== undefined) clean.composer = clean.composer.trim();
+      if (clean.tags) clean.tags = [...new Set(clean.tags.map((t) => t.trim()).filter(Boolean))];
+      saveScore(id, clean);
+    },
+
+    async reloadLibrary() {
+      const [scoreList, setlists, customStamps] = await Promise.all([db.getScores(), db.getSetlists(), db.getValue<CustomStamp[]>('customStamps')]);
+      const scores = Object.fromEntries(scoreList.filter((s) => !pendingDeletes.has(s.id)).map((s) => [s.id, s]));
+      set((s) => ({
+        scores,
+        setlists,
+        customStamps: customStamps ?? [],
+        items: {},
+        positions: { ...Object.fromEntries(scoreList.map((x) => [x.id, { page: x.lastPage || 1, half: false }])), ...s.positions },
+      }));
+    },
+
+    async removeScore(id) {
+      const score = get().scores[id];
+      if (!score) return;
+      const tabIndex = get().tabs.indexOf(id);
+      const wasActive = get().activeId === id;
+      const before = get()
+        .setlists.filter((s) => s.scoreIds.includes(id))
+        .map((s) => ({ id: s.id, scoreIds: s.scoreIds }));
+      const without = (ids: string[]) => ids.filter((x) => x !== id);
+      const saveTouchedSetlists = () => {
+        for (const b of before) {
+          const current = get().setlists.find((x) => x.id === b.id);
+          if (current) void db.putSetlist(current);
+        }
+      };
+
+      // Gone from the screen at once; storage is only touched when the undo time is up.
+      get().closeTab(id);
+      set((s) => {
+        const scores = { ...s.scores };
+        delete scores[id];
+        return { scores, setlists: s.setlists.map((x) => (x.scoreIds.includes(id) ? { ...x, scoreIds: without(x.scoreIds) } : x)) };
+      });
+
+      const commit = () => {
+        window.clearTimeout(timer);
+        pendingDeletes.delete(id);
+        forgetCover(id);
+        saveTouchedSetlists();
+        void db.deleteScore(id);
+      };
+      const timer = window.setTimeout(commit, UNDO_MS);
+      pendingDeletes.set(id, commit);
+
+      get().showToast(`Deleted “${score.name}”.`, {
+        label: 'Undo',
+        run: () => {
+          if (!pendingDeletes.has(id)) return;
+          window.clearTimeout(timer);
+          pendingDeletes.delete(id);
+          set((s) => ({
+            scores: { ...s.scores, [id]: score },
+            setlists: s.setlists.map((x) => {
+              const b = before.find((y) => y.id === x.id);
+              if (!b) return x;
+              // Back in its old places, unless the setlist was rearranged in the meantime.
+              const untouched = x.scoreIds.join() === without(b.scoreIds).join();
+              return { ...x, scoreIds: untouched ? b.scoreIds : [...x.scoreIds, id] };
+            }),
+            tabs: tabIndex >= 0 && !s.tabs.includes(id) ? [...s.tabs.slice(0, tabIndex), id, ...s.tabs.slice(tabIndex)] : s.tabs,
+            activeId: tabIndex >= 0 && (wasActive || !s.activeId) ? id : s.activeId,
+          }));
+          saveTouchedSetlists();
+        },
+      });
+    },
+
+    markBackedUp() {
+      const lastBackupAt = Date.now();
+      set({ lastBackupAt });
+      void db.setValue('lastBackupAt', lastBackupAt);
+    },
+
+    snoozeBackup() {
+      const backupSnoozedUntil = Date.now() + 14 * 24 * 60 * 60 * 1000;
+      set({ backupSnoozedUntil });
+      void db.setValue('backupSnoozedUntil', backupSnoozedUntil);
+    },
+
+    dismissGestureHint() {
+      if (get().gestureHintSeen) return;
+      set({ gestureHintSeen: true });
+      void db.setValue('gestureHintSeen', true);
+    },
+
+    async loadItems(scoreId, page) {
+      const key = pageKey(scoreId, page);
+      if (get().items[key]) return;
+      const items = await db.getItems(scoreId, page);
+      if (!get().items[key]) set((s) => ({ items: { ...s.items, [key]: items } }));
+    },
+
+    commitItems(scoreId, page, items) {
+      const key = pageKey(scoreId, page);
+      const before = get().items[key] ?? [];
+      const past = get().history[scoreId]?.undo ?? [];
+      set((s) => ({
+        items: { ...s.items, [key]: items },
+        history: { ...s.history, [scoreId]: { undo: [...past, { page, before, after: items }].slice(-100), redo: [] } },
+      }));
+      void db.putItems(scoreId, page, items);
+    },
+
+    undo() {
+      const { activeId, history } = get();
+      const h = activeId ? history[activeId] : undefined;
+      if (!activeId || !h?.undo.length) return;
+      const step = h.undo[h.undo.length - 1];
+      set((s) => ({ history: { ...s.history, [activeId]: { undo: h.undo.slice(0, -1), redo: [...h.redo, step] } } }));
+      applyStep(activeId, step, step.before);
+    },
+
+    redo() {
+      const { activeId, history } = get();
+      const h = activeId ? history[activeId] : undefined;
+      if (!activeId || !h?.redo.length) return;
+      const step = h.redo[h.redo.length - 1];
+      set((s) => ({ history: { ...s.history, [activeId]: { undo: [...h.undo, step], redo: h.redo.slice(0, -1) } } }));
+      applyStep(activeId, step, step.after);
+    },
+
+    setSelection(selection) {
+      set({ selection: selection && selection.ids.length ? selection : null });
+    },
+
+    copySelection() {
+      const sel = get().selection;
+      if (!sel) return;
+      const items = (get().items[pageKey(sel.scoreId, sel.page)] ?? []).filter((i) => sel.ids.includes(i.id));
+      if (items.length) {
+        set({ clipboard: items, clipboardFrom: pageKey(sel.scoreId, sel.page) });
+        get().showToast(items.length === 1 ? 'Copied 1 marking' : `Copied ${items.length} markings`);
+      }
+    },
+
+    deleteSelection() {
+      const sel = get().selection;
+      if (!sel) return;
+      const items = get().items[pageKey(sel.scoreId, sel.page)] ?? [];
+      get().commitItems(sel.scoreId, sel.page, items.filter((i) => !sel.ids.includes(i.id)));
+      set({ selection: null });
+    },
+
+    duplicateSelection() {
+      const sel = get().selection;
+      if (!sel) return;
+      const items = get().items[pageKey(sel.scoreId, sel.page)] ?? [];
+      const copies = items.filter((i) => sel.ids.includes(i.id)).map((i) => ({ ...moveItem(i, 12, 12), id: uid() }));
+      get().commitItems(sel.scoreId, sel.page, [...items, ...copies]);
+      set({ selection: { ...sel, ids: copies.map((c) => c.id) } });
+    },
+
+    setClipboard(items, from) {
+      set({ clipboard: items.length ? items : null, clipboardFrom: from });
+    },
+
+    paste() {
+      const { clipboard, clipboardFrom, activeId, positions, spread } = get();
+      if (!clipboard || !activeId) return;
+      const pos = positions[activeId] ?? { page: 1, half: false };
+      const page = spread ? pos.page - ((pos.page - 1) % 2) : pos.page;
+      const key = pageKey(activeId, page);
+      const items = get().items[key] ?? [];
+      // Paste in place; on the page it came from, offset a little so the copy is visible.
+      const overlaps = clipboardFrom === key;
+      const layer = get().scores[activeId]?.activeLayer ?? DEFAULT_LAYER;
+      const pasted = clipboard.map((c) => ({ ...(overlaps ? moveItem(c, 12, 12) : c), id: uid(), layer }));
+      get().commitItems(activeId, page, [...items, ...pasted]);
+      set({ selection: { scoreId: activeId, page, ids: pasted.map((p) => p.id) }, tool: 'select', annotating: true });
+    },
+
+    addBookmark(title) {
+      const { activeId, scores, positions } = get();
+      if (!activeId) return;
+      const page = positions[activeId]?.page ?? 1;
+      const bookmark: Bookmark = { id: uid(), page, title: title.trim() || `Page ${page}` };
+      const bookmarks = [...scores[activeId].bookmarks, bookmark].sort((a, b) => a.page - b.page);
+      saveScore(activeId, { bookmarks });
+    },
+
+    removeBookmark(id) {
+      const { activeId, scores } = get();
+      if (activeId) saveScore(activeId, { bookmarks: scores[activeId].bookmarks.filter((b) => b.id !== id) });
+    },
+
+    startLink(point) {
+      const { activeId } = get();
+      if (activeId) set({ pendingLink: { ...point, scoreId: activeId, label: '' } });
+    },
+
+    setLinkLabel(label) {
+      const pending = get().pendingLink;
+      if (pending) set({ pendingLink: { ...pending, label } });
+    },
+
+    completeLink(target) {
+      const pending = get().pendingLink;
+      if (!pending) return;
+      const score = get().scores[pending.scoreId];
+      if (score) {
+        const link: JumpLink = {
+          id: uid(),
+          label: pending.label.trim(),
+          from: { page: pending.page, x: pending.x, y: pending.y },
+          to: target,
+        };
+        saveScore(score.id, { links: [...score.links, link] });
+        get().showToast(`Jump link added: page ${link.from.page} to page ${link.to.page}`);
+      }
+      set({ pendingLink: null });
+    },
+
+    cancelLink() {
+      set({ pendingLink: null });
+    },
+
+    removeLink(scoreId, id) {
+      const score = get().scores[scoreId];
+      if (score) saveScore(scoreId, { links: score.links.filter((l) => l.id !== id) });
+    },
+
+    followLink(scoreId, link) {
+      get().setPosition(scoreId, { page: link.to.page, half: false });
+      const at = Date.now();
+      set({ flash: { ...link.to, scoreId, at } });
+      setTimeout(() => {
+        if (get().flash?.at === at) set({ flash: null });
+      }, 2000);
+    },
+
+    createSetlist(name) {
+      const setlist: Setlist = { id: uid(), name: name.trim() || 'Untitled setlist', scoreIds: [] };
+      set((s) => ({ setlists: [...s.setlists, setlist] }));
+      void db.putSetlist(setlist);
+    },
+
+    renameSetlist(id, name) {
+      if (name.trim()) saveSetlist(id, (s) => ({ ...s, name: name.trim() }));
+    },
+
+    removeSetlist(id) {
+      set((s) => ({ setlists: s.setlists.filter((x) => x.id !== id) }));
+      void db.deleteSetlist(id);
+    },
+
+    addToSetlist(id, scoreId) {
+      saveSetlist(id, (s) => ({ ...s, scoreIds: [...s.scoreIds, scoreId] }));
+    },
+
+    removeFromSetlist(id, index) {
+      saveSetlist(id, (s) => ({ ...s, scoreIds: s.scoreIds.filter((_, i) => i !== index) }));
+    },
+
+    moveInSetlist(id, from, to) {
+      saveSetlist(id, (s) => ({ ...s, scoreIds: moved(s.scoreIds, from, to) }));
+    },
+
+    openSetlist(id) {
+      const { setlists, scores, tabs } = get();
+      const setlist = setlists.find((s) => s.id === id);
+      if (!setlist) return;
+      const next = [...new Set(setlist.scoreIds.filter((scoreId) => scores[scoreId]))];
+      if (!next.length) return get().showToast('This setlist has no scores yet.');
+      tabs.filter((tab) => !next.includes(tab)).forEach(releaseDoc);
+      set({ tabs: next, activeId: next[0], panel: null, annotating: false, pendingLink: null });
+      next.forEach((scoreId) => get().setPosition(scoreId, { page: 1, half: false }));
+    },
+
+    setAnnotating(on) {
+      set({ annotating: on, barsVisible: true, selection: null, pendingLink: on ? get().pendingLink : null });
+    },
+    setTool(tool) {
+      set({ tool, selection: tool === 'select' ? get().selection : null });
+    },
+    setShapeKind(shapeKind) {
+      set({ shapeKind, tool: 'shape' });
+    },
+    setEraserMode(eraserMode) {
+      set({ eraserMode, tool: 'eraser' });
+    },
+    setLocked(locked) {
+      set({ locked, annotating: false, selection: null, pendingLink: null, panel: null, toolsOpen: false, barsVisible: !locked });
+    },
+    setFaceTurns(faceTurns) {
+      set({ faceTurns });
+    },
+    setColor(color) {
+      if (get().tool === 'highlighter') set({ highlightColor: color });
+      else set({ inkColor: color });
+    },
+    setSize(size) {
+      set({ size });
+    },
+    setStampKind(stampKind) {
+      set({ stampKind, tool: 'stamp' });
+    },
+    setPanel(panel) {
+      set({ panel });
+    },
+    setToolsOpen(toolsOpen) {
+      set({ toolsOpen });
+    },
+    setBarsVisible(barsVisible) {
+      set({ barsVisible });
+    },
+    showToast(text, action) {
+      set({ toast: { text, at: Date.now(), action } });
+    },
+    hintStylusOnly() {
+      if (stylusHints >= 3) return;
+      stylusHints += 1;
+      get().showToast('Only a stylus can mark the page. To draw with a finger, turn off Stylus only in the ⋯ menu.');
+    },
+  };
+});
+
+// Remember which tabs are open between visits.
+useStore.subscribe((state, previous) => {
+  if (state.ready && (state.tabs !== previous.tabs || state.activeId !== previous.activeId)) {
+    void db.setValue('session', { tabs: state.tabs, activeId: state.activeId });
+  }
+});
+
+// Leaving the page ends the chance to undo a deletion, so finish any that are waiting.
+window.addEventListener('pagehide', flushDeletes);

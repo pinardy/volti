@@ -1,0 +1,233 @@
+import { polylineD } from '../geometry';
+import { STAMPS, STAMP_GROUPS, stampFontCss, type StampDef } from '../stamps';
+import { HIGHLIGHT_COLORS, INK_COLORS, useStore } from '../store';
+import { shapePoints } from '../geometry';
+import { DEFAULT_LAYER, layersOf, type CustomStamp, type EraserMode, type ShapeKind, type Tool } from '../types';
+import { unionBounds } from '../geometry';
+import { ItemView } from './Ink';
+import { Icon, type IconName } from './Icon';
+
+const TOOLS: { tool: Tool; icon: IconName; label: string }[] = [
+  { tool: 'pen', icon: 'pen', label: 'Pen' },
+  { tool: 'highlighter', icon: 'highlighter', label: 'Highlighter' },
+  { tool: 'eraser', icon: 'eraser', label: 'Eraser' },
+  { tool: 'shape', icon: 'shape', label: 'Lines and shapes' },
+  { tool: 'text', icon: 'text', label: 'Text' },
+  { tool: 'stamp', icon: 'stamp', label: 'Stamps' },
+  { tool: 'select', icon: 'lasso', label: 'Select' },
+  { tool: 'snip', icon: 'snip', label: 'Copy part of the page' },
+  { tool: 'link', icon: 'link', label: 'Jump link' },
+];
+
+const SHAPES: { kind: ShapeKind; label: string }[] = [
+  { kind: 'line', label: 'Line' },
+  { kind: 'arrow', label: 'Arrow' },
+  { kind: 'cresc', label: 'Crescendo hairpin' },
+  { kind: 'dim', label: 'Diminuendo hairpin' },
+  { kind: 'rect', label: 'Box' },
+  { kind: 'ellipse', label: 'Circle' },
+];
+
+function ShapeGlyph({ kind }: { kind: ShapeKind }) {
+  const pts = kind === 'rect' || kind === 'ellipse' ? shapePoints(kind, -10, -7, 10, 7) : shapePoints(kind, -11, kind === 'line' || kind === 'arrow' ? 6 : 0, 11, kind === 'line' || kind === 'arrow' ? -6 : 0);
+  return (
+    <svg viewBox="-13 -11 26 22" width={34} height={29} aria-hidden="true">
+      <path d={polylineD(pts)} fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+const ERASERS: { mode: EraserMode; label: string }[] = [
+  { mode: 'whole', label: 'Whole marks' },
+  { mode: 'part', label: 'Part of a line' },
+];
+
+const HINTS: Record<Tool, string> = {
+  pen: '',
+  highlighter: '',
+  eraser: 'Drag over markings to remove them. Tap a jump link to delete it. Holding the S Pen button erases with any tool.',
+  shape: 'Drag to draw. Lines and hairpins snap level when nearly straight.',
+  select: 'Circle markings to select them, or tap one. Drag to move, pull the round handle to resize. Save as stamp keeps a drawing for reuse.',
+  snip: 'Drag a box around bars to copy them, markings included. Then paste them on another page.',
+  text: 'Tap the page to type. Drag text to move it, tap it to edit.',
+  stamp: 'Tap the page to place the stamp. Drag a stamp to move it.',
+  link: 'Tap where the jump starts, for example at a repeat sign or D.S.',
+};
+
+function CustomGlyph({ stamp }: { stamp: CustomStamp }) {
+  const b = unionBounds(stamp.items) ?? { x0: -10, y0: -10, x1: 10, y1: 10 };
+  const pad = 2;
+  return (
+    <svg viewBox={`${b.x0 - pad} ${b.y0 - pad} ${b.x1 - b.x0 + pad * 2} ${b.y1 - b.y0 + pad * 2}`} width={34} height={29} aria-hidden="true">
+      {stamp.items.map((i) => (
+        <ItemView key={i.id} item={i} />
+      ))}
+    </svg>
+  );
+}
+
+function StampGlyph({ def }: { def: StampDef }) {
+  return (
+    <svg viewBox="-13 -11 26 22" width={34} height={29} aria-hidden="true">
+      {def.text ? (
+        <text x={0} y={4.6} fontSize={def.text.length > 4 ? 8 : 13} textAnchor="middle" fill="currentColor" style={stampFontCss(def.font)}>
+          {def.text}
+        </text>
+      ) : (
+        <g fill="none" stroke="currentColor" strokeWidth={1.3} strokeLinecap="round" strokeLinejoin="round">
+          {def.lines?.map((line, i) => <path key={i} d={polylineD(line, (def.kind === 'cresc' || def.kind === 'dim') ? 10 : 15)} />)}
+        </g>
+      )}
+    </svg>
+  );
+}
+
+const COLOR_NAMES: Record<string, string> = Object.fromEntries([
+  ...INK_COLORS.map((c, i) => [c, ['Black', 'Red', 'Blue', 'Green', 'Purple'][i]]),
+  ...HIGHLIGHT_COLORS.map((c, i) => [c, ['Yellow', 'Orange', 'Green', 'Blue', 'Pink'][i]]),
+]);
+
+export function AnnotateBar() {
+  const tool = useStore((s) => s.tool);
+  const inkColor = useStore((s) => s.inkColor);
+  const highlightColor = useStore((s) => s.highlightColor);
+  const size = useStore((s) => s.size);
+  const stampKind = useStore((s) => s.stampKind);
+  const shapeKind = useStore((s) => s.shapeKind);
+  const eraserMode = useStore((s) => s.eraserMode);
+  const hasClipboard = useStore((s) => !!s.clipboard);
+  const customStamps = useStore((s) => s.customStamps);
+  const layerName = useStore((s) => {
+    const score = s.activeId ? s.scores[s.activeId] : null;
+    if (!score) return '';
+    const id = score.activeLayer ?? DEFAULT_LAYER;
+    return layersOf(score).find((l) => l.id === id)?.name ?? '';
+  });
+  const fingerDraws = useStore((s) => !s.settings.stylusOnly);
+  const history = useStore((s) => (s.activeId ? s.history[s.activeId] : undefined));
+  const { setTool, setColor, setSize, setStampKind, setShapeKind, setEraserMode, paste, undo, redo, updateSettings, setAnnotating, setPanel, deleteCustomStamp } = useStore.getState();
+
+  const colors = tool === 'highlighter' ? HIGHLIGHT_COLORS : INK_COLORS;
+  const current = tool === 'highlighter' ? highlightColor : inkColor;
+  const showStyle = tool !== 'eraser' && tool !== 'link' && tool !== 'select' && tool !== 'snip';
+
+  return (
+    <div className="annotate">
+      <div className="annotate-row">
+       <div className="annotate-tools" role="toolbar" aria-label="Annotation tools">
+        <div className="group">
+          {TOOLS.map(({ tool: t, icon, label }) => (
+            <button key={t} className={`icon-btn${tool === t ? ' is-on' : ''}`} aria-label={label} aria-pressed={tool === t} onClick={() => setTool(t)}>
+              <Icon name={icon} />
+            </button>
+          ))}
+        </div>
+        {showStyle && (
+          <div className="group" role="radiogroup" aria-label="Colour">
+            {colors.map((c) => (
+              <button key={c} className={`swatch${current === c ? ' is-on' : ''}`} role="radio" aria-checked={current === c} aria-label={COLOR_NAMES[c] ?? 'Colour'} style={{ '--swatch': c } as React.CSSProperties} onClick={() => setColor(c)} />
+            ))}
+          </div>
+        )}
+        {showStyle && (
+          <div className="group" role="radiogroup" aria-label="Size">
+            {[0, 1, 2].map((n) => (
+              <button key={n} className={`size-btn${size === n ? ' is-on' : ''}`} role="radio" aria-checked={size === n} aria-label={['Small', 'Medium', 'Large'][n]} onClick={() => setSize(n)}>
+                <span style={{ width: 6 + n * 5, height: 6 + n * 5 }} />
+              </button>
+            ))}
+          </div>
+        )}
+        <div className="group">
+          <button className="icon-btn" aria-label="Undo" disabled={!history?.undo.length} onClick={undo}>
+            <Icon name="undo" />
+          </button>
+          <button className="icon-btn" aria-label="Redo" disabled={!history?.redo.length} onClick={redo}>
+            <Icon name="redo" />
+          </button>
+          {hasClipboard && (
+            <button className="icon-btn" aria-label="Paste" data-tip="Paste onto this page" onClick={paste}>
+              <Icon name="paste" />
+            </button>
+          )}
+        </div>
+        <div className="group">
+          <button className="btn layer-btn" aria-label={`Layers. Drawing on ${layerName}`} data-tip="Layers and sharing" onClick={() => setPanel('layers')}>
+            <Icon name="layers" size={18} />
+            <span>{layerName}</span>
+          </button>
+          <button
+            className={`icon-btn${fingerDraws ? ' is-on' : ''}`}
+            aria-label="Draw with a finger"
+            aria-pressed={fingerDraws}
+            data-tip="Draw with a finger. When this is off, only a stylus can mark the page."
+            onClick={() => updateSettings({ stylusOnly: fingerDraws })}
+          >
+            <Icon name="finger" />
+          </button>
+        </div>
+       </div>
+        <button className="btn btn-primary annotate-done" onClick={() => setAnnotating(false)}>
+          Done
+        </button>
+      </div>
+      {/* Tool options float over the top of the page, so the page does not change size when you switch tools. */}
+      <div className="annotate-sub">
+      {tool === 'stamp' && (
+        <div className="stamp-tray" role="radiogroup" aria-label="Stamp">
+          {customStamps.length > 0 && (
+            <div className="stamp-group">
+              <span className="stamp-group-name">Mine</span>
+              {customStamps.map((c) => (
+                <button key={c.id} className={`stamp-btn${stampKind === `custom:${c.id}` ? ' is-on' : ''}`} role="radio" aria-checked={stampKind === `custom:${c.id}`} aria-label={c.name} data-tip={c.name} onClick={() => setStampKind(`custom:${c.id}`)}>
+                  <CustomGlyph stamp={c} />
+                </button>
+              ))}
+              {stampKind.startsWith('custom:') && (
+                <button className="chip" onClick={() => deleteCustomStamp(stampKind.slice(7))}>
+                  Delete this stamp
+                </button>
+              )}
+            </div>
+          )}
+          {STAMP_GROUPS.map((group) => (
+            <div className="stamp-group" key={group}>
+              <span className="stamp-group-name">{group}</span>
+              {STAMPS.filter((s) => s.group === group).map((def) => (
+                <button key={def.kind} className={`stamp-btn${stampKind === def.kind ? ' is-on' : ''}`} role="radio" aria-checked={stampKind === def.kind} aria-label={def.name} data-tip={def.name} onClick={() => setStampKind(def.kind)}>
+                  <StampGlyph def={def} />
+                </button>
+              ))}
+            </div>
+          ))}
+        </div>
+      )}
+      {tool === 'shape' && (
+        <div className="stamp-tray" role="radiogroup" aria-label="Shape">
+          {SHAPES.map(({ kind, label }) => (
+            <button key={kind} className={`stamp-btn${shapeKind === kind ? ' is-on' : ''}`} role="radio" aria-checked={shapeKind === kind} aria-label={label} data-tip={label} onClick={() => setShapeKind(kind)}>
+              <ShapeGlyph kind={kind} />
+            </button>
+          ))}
+        </div>
+      )}
+      {tool === 'eraser' && (
+        <div className="stamp-tray">
+          <div className="segments segments-inline" role="radiogroup" aria-label="Eraser">
+            {ERASERS.map(({ mode, label }) => (
+              <button key={mode} role="radio" aria-checked={eraserMode === mode} className={eraserMode === mode ? 'is-on' : ''} onClick={() => setEraserMode(mode)}>
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+        {HINTS[tool] && (
+          <p key={tool} className="annotate-hint">
+            {HINTS[tool]}
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}

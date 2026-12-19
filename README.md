@@ -1,0 +1,44 @@
+# Volti
+
+A sheet music reader for tablets. Open PDF scores, mark them up, and turn pages by tap, swipe or pedal. It runs entirely in the browser: your scores stay on the device and the app works offline.
+
+The name comes from *volti subito* (V.S.), the marking that tells you to turn the page quickly.
+
+## Features
+
+- 📖 **Read**: scores open in tabs, with half-page turns, two-page view, or a scrolling layout with auto-scroll.
+- 👆 **Turn pages** by tapping, swiping, a Bluetooth pedal, or turning your head.
+- ✏️ **Annotate** with a pen, highlighter, shapes, text and music stamps, using a stylus while your palm rests on the screen.
+- 🗂️ **Layers**: keep your markings, your teacher's and performance notes
+  apart, and share them with someone who has the same PDF.
+- ✂️ **Edit pages**: crop margins, reorder, rotate, delete or insert pages.
+- 📚 **Library**: search, tags, setlists, bookmarks and jump links for repeats.
+- 📷 **Scan** paper music with the camera into a PDF score.
+- 🎵 **Practice tools**: metronome, tuner and drone.
+- 🔒 **Performance lock**: only page turns work until you unlock it.
+- 💾 **Backup** the whole library to one zip file, or export a PDF with the markings drawn in.
+
+## Run it
+
+Requires Node 20 or newer.
+
+```bash
+npm install
+npm run dev        # development server
+npm run build      # production build in dist/
+npm run preview    # serve the production build locally
+```
+
+## Put it on a tablet
+
+1. Build, then host the `dist/` folder on any static host with HTTPS.
+2. Open the address on the tablet.
+3. Install it: Share > Add to Home Screen in Safari, or Install app in Chrome.
+
+## Your data
+
+Everything is stored in the browser on the device, and nothing syncs. Clearing site data or removing the app deletes it all, so keep a recent backup from Library > Backup.
+
+## Licences
+
+PDF.js (Apache-2.0), pdf-lib (MIT), React (MIT), zustand (MIT), idb (ISC), perfect-freehand (MIT), fflate (MIT), @vladmandic/face-api (MIT, with TensorFlow.js, Apache-2.0).

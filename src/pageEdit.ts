@@ -1,0 +1,157 @@
+import { PDFDocument, degrees, type PDFPage } from 'pdf-lib';
+import * as db from './db';
+import { rotateItem, rotatePoint } from './geometry';
+import { layersOf, layerOf, uid, type Bookmark, type Crop, type Item, type JumpLink, type Layer, type Score } from './types';
+
+/** One page in the edited score: a page of some score (this one or another), or a blank page. */
+export interface PlanPage {
+  key: string;
+  /** Source score, or null for a blank page. */
+  src: string | null;
+  page: number;
+  /** Extra clockwise turn, in degrees. */
+  rotate: number;
+  /** Moved out into a new score. */
+  out: boolean;
+}
+
+export const planOf = (score: Score): PlanPage[] =>
+  Array.from({ length: score.pageCount }, (_, i) => ({ key: uid(), src: score.id, page: i + 1, rotate: 0, out: false }));
+
+export const isUnchanged = (score: Score, plan: PlanPage[]) =>
+  plan.length === score.pageCount && plan.every((p, i) => p.src === score.id && p.page === i + 1 && !p.rotate && !p.out);
+
+interface Built {
+  bytes: Uint8Array;
+  /** Markings per new page number. */
+  records: { page: number; items: Item[] }[];
+  /** New page numbers of each page of the edited score. */
+  newPagesOf: Map<number, number>;
+  /** Clockwise turn applied to each page of the edited score that was kept. */
+  turnOf: Map<number, number>;
+  uprightOf: Map<number, { w: number; h: number }>;
+  layers: Layer[];
+}
+
+async function build(pages: PlanPage[], scoreId: string, scores: Record<string, Score>, sources: Map<string, PDFDocument>): Promise<Built> {
+  const out = await PDFDocument.create();
+  const itemsBySrc = new Map<string, Map<number, Item[]>>();
+  const records: Built['records'] = [];
+  const newPagesOf = new Map<number, number>();
+  const turnOf = new Map<number, number>();
+  const uprightOf = new Map<number, { w: number; h: number }>();
+  const extraLayers = new Map<string, Layer>();
+  let last: PDFPage | null = null;
+
+  for (const entry of pages) {
+    const n = out.getPageCount() + 1;
+    if (!entry.src) {
+      // A blank page the size of the one before it (A4 when it is the first).
+      const size = last ? last.getSize() : { width: 595.28, height: 841.89 };
+      const r = last ? last.getRotation().angle % 180 : 0;
+      last = out.addPage(r ? [size.height, size.width] : [size.width, size.height]);
+      continue;
+    }
+    const doc = sources.get(entry.src)!;
+    const [copy] = await out.copyPages(doc, [entry.page - 1]);
+    const before = copy.getRotation().angle;
+    copy.setRotation(degrees((((before + entry.rotate) % 360) + 360) % 360));
+    out.addPage(copy);
+    last = copy;
+    const { width, height } = copy.getSize();
+    const upright = before % 180 ? { w: height, h: width } : { w: width, h: height };
+
+    if (!itemsBySrc.has(entry.src)) {
+      itemsBySrc.set(entry.src, new Map((await db.getAllItems(entry.src)).map((r) => [r.page, r.items])));
+    }
+    const items = (itemsBySrc.get(entry.src)!.get(entry.page) ?? []).map((i) => ({ ...rotateItem(i, entry.rotate, upright.w, upright.h), id: uid() }));
+    if (items.length) records.push({ page: n, items });
+    if (entry.src === scoreId) {
+      if (!newPagesOf.has(entry.page)) newPagesOf.set(entry.page, n);
+      turnOf.set(entry.page, entry.rotate);
+      uprightOf.set(entry.page, upright);
+    } else {
+      // Pages brought in from another score keep that score's layers.
+      const theirs = layersOf(scores[entry.src]);
+      for (const i of items) {
+        const l = theirs.find((x) => x.id === layerOf(i));
+        if (l) extraLayers.set(l.id, l);
+      }
+    }
+  }
+  return { bytes: await out.save(), records, newPagesOf, turnOf, uprightOf, layers: [...extraLayers.values()] };
+}
+
+function remap(score: Score, built: Built) {
+  const at = (page: number) => built.newPagesOf.get(page);
+  const bookmarks: Bookmark[] = score.bookmarks.flatMap((b) => (at(b.page) ? [{ ...b, page: at(b.page)! }] : []));
+  const move = (p: JumpLink['from']) => {
+    const size = built.uprightOf.get(p.page)!;
+    const [x, y] = rotatePoint(p.x, p.y, built.turnOf.get(p.page) ?? 0, size.w, size.h);
+    return { page: at(p.page)!, x, y };
+  };
+  const links: JumpLink[] = score.links.flatMap((l) => (at(l.from.page) && at(l.to.page) ? [{ ...l, from: move(l.from), to: move(l.to) }] : []));
+  const pageCrops: Record<number, Crop> = {};
+  for (const [page, crop] of Object.entries(score.pageCrops ?? {})) {
+    const n = at(Number(page));
+    // A turned page's margins no longer match, so it falls back to the score's margins.
+    if (n && !built.turnOf.get(Number(page))) pageCrops[n] = crop;
+  }
+  return { bookmarks, links, pageCrops };
+}
+
+export interface EditResult {
+  pageCount: number;
+  newScore: Score | null;
+}
+
+/** Rebuild a score from an edited page list. Pages marked `out` become a new score. */
+export async function applyPageEdits(score: Score, plan: PlanPage[], scores: Record<string, Score>, newName: string): Promise<EditResult> {
+  const keep = plan.filter((p) => !p.out);
+  const moved = plan.filter((p) => p.out);
+  if (!keep.length) throw new Error('Keep at least one page in this score.');
+
+  const sources = new Map<string, PDFDocument>();
+  for (const src of new Set(plan.map((p) => p.src).filter(Boolean) as string[])) {
+    const bytes = await db.getFile(src);
+    if (!bytes) throw new Error('A score used here is no longer stored on this device.');
+    sources.set(src, await PDFDocument.load(bytes, { ignoreEncryption: true }));
+  }
+
+  const kept = await build(keep, score.id, scores, sources);
+  const theirLayers = kept.layers.filter((l) => !layersOf(score).some((x) => x.id === l.id));
+  const next: Score = {
+    ...score,
+    ...remap(score, kept),
+    pageCount: keep.length,
+    bytes: kept.bytes.byteLength,
+    lastPage: Math.min(score.lastPage, keep.length),
+    layers: theirLayers.length ? [...layersOf(score), ...theirLayers] : score.layers,
+    rev: (score.rev ?? 0) + 1,
+  };
+
+  let newScore: Score | null = null;
+  if (moved.length) {
+    const split = await build(moved, score.id, scores, sources);
+    newScore = {
+      id: uid(),
+      name: newName.trim() || `${score.name} (part)`,
+      composer: score.composer,
+      tags: score.tags,
+      pageCount: moved.length,
+      addedAt: Date.now(),
+      bytes: split.bytes.byteLength,
+      lastPage: 1,
+      layers: score.layers,
+      ...remap(score, split),
+    };
+    await db.putFile(newScore.id, split.bytes.slice().buffer);
+    await db.putScore(newScore);
+    await db.replaceAllItems(newScore.id, split.records);
+  }
+
+  await db.putFile(score.id, kept.bytes.slice().buffer);
+  await db.replaceAllItems(score.id, kept.records);
+  await db.putScore(next);
+  return { pageCount: keep.length, newScore };
+}
