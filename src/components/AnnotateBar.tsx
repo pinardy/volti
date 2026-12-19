@@ -210,9 +210,7 @@ function SizePicker({ tool, anchor, onClose }: { tool: SizedTool; anchor: HTMLEl
       {/* On a narrow screen the colours live here, so the toolbar fits on one row. */}
       {tool !== 'eraser' && (
         <div className="size-picker-colours" role="radiogroup" aria-label="Colour">
-          {(tool === 'highlighter' ? HIGHLIGHT_COLORS : INK_COLORS).map((c) => (
-            <button key={c} className={`swatch${chosen === c ? ' is-on' : ''}`} role="radio" aria-checked={chosen === c} aria-label={COLOR_NAMES[c] ?? 'Colour'} style={{ '--swatch': c } as React.CSSProperties} onClick={() => useStore.getState().setColor(c)} />
-          ))}
+          <Swatches colors={tool === 'highlighter' ? HIGHLIGHT_COLORS : INK_COLORS} chosen={chosen} />
         </div>
       )}
       <div className="size-picker-sizes">
@@ -233,6 +231,30 @@ function SizePicker({ tool, anchor, onClose }: { tool: SizedTool; anchor: HTMLEl
       ))}
       </div>
     </div>
+  );
+}
+
+/** The tool's colours, the ones you mixed yourself, and a swatch to mix another. */
+function Swatches({ colors, chosen }: { colors: readonly string[]; chosen: string }) {
+  const custom = useStore((s) => s.customColors);
+  const input = useRef<HTMLInputElement>(null);
+  // Only a settled choice is kept: dragging around the colour wheel fires many input events but one change.
+  useEffect(() => {
+    const el = input.current!;
+    const pick = () => useStore.getState().addCustomColor(el.value);
+    el.addEventListener('change', pick);
+    return () => el.removeEventListener('change', pick);
+  }, []);
+  const mixed = !colors.includes(chosen) && !custom.includes(chosen);
+  return (
+    <>
+      {[...colors, ...custom.filter((c) => !colors.includes(c))].map((c) => (
+        <button key={c} className={`swatch${chosen === c ? ' is-on' : ''}`} role="radio" aria-checked={chosen === c} aria-label={COLOR_NAMES[c] ?? `Your colour ${c}`} style={{ '--swatch': c } as React.CSSProperties} onClick={() => useStore.getState().setColor(c)} />
+      ))}
+      <label className={`swatch swatch-more${mixed ? ' is-on' : ''}`} aria-label="More colours" data-tip="More colours">
+        <input ref={input} type="color" defaultValue={chosen.startsWith('#') && chosen.length === 7 ? chosen : '#3366cc'} />
+      </label>
+    </>
   );
 }
 
@@ -261,7 +283,7 @@ export function AnnotateBar() {
   });
   const fingerDraws = useStore((s) => !s.settings.stylusOnly);
   const history = useStore((s) => (s.activeId ? s.history[s.activeId] : undefined));
-  const { setTool, setColor, setStampKind, setShapeKind, setEraserMode, paste, undo, redo, updateSettings, setAnnotating, setPanel, deleteCustomStamp } = useStore.getState();
+  const { setTool, setStampKind, setShapeKind, setEraserMode, paste, undo, redo, updateSettings, setAnnotating, setPanel, deleteCustomStamp } = useStore.getState();
 
   const colors = tool === 'highlighter' ? HIGHLIGHT_COLORS : INK_COLORS;
   const current = tool === 'highlighter' ? highlightColor : inkColor;
@@ -293,9 +315,7 @@ export function AnnotateBar() {
         </div>
         {showStyle && (
           <div className="group group-colours" role="radiogroup" aria-label="Colour">
-            {colors.map((c) => (
-              <button key={c} className={`swatch${current === c ? ' is-on' : ''}`} role="radio" aria-checked={current === c} aria-label={COLOR_NAMES[c] ?? 'Colour'} style={{ '--swatch': c } as React.CSSProperties} onClick={() => setColor(c)} />
-            ))}
+            <Swatches colors={colors} chosen={current} />
           </div>
         )}
         {isSized(tool) && (

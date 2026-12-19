@@ -3,13 +3,15 @@ import { usePresence } from '../presence';
 import { useStore } from '../store';
 import { Icon } from './Icon';
 import { Contents } from './Panels';
+import { RenameForm } from './LibraryPanel';
 
 export function MarksPanel() {
   const open = useStore((s) => s.panel === 'marks');
   const score = useStore((s) => (s.activeId ? s.scores[s.activeId] : null));
   const page = useStore((s) => (s.activeId ? s.positions[s.activeId]?.page : 1)) ?? 1;
-  const { setPanel, addBookmark, removeBookmark, removeLink, goTo, setAnnotating, setTool } = useStore.getState();
+  const { setPanel, addBookmark, removeBookmark, renameBookmark, removeLink, goTo, setAnnotating, setTool } = useStore.getState();
   const [title, setTitle] = useState('');
+  const [renaming, setRenaming] = useState<string | null>(null);
   const { mounted, closing } = usePresence(open && !!score);
   if (!mounted || !score) return null;
 
@@ -50,19 +52,36 @@ export function MarksPanel() {
             <ul className="rows">
               {score.bookmarks.map((bookmark) => (
                 <li key={bookmark.id} className="row">
-                  <button
-                    className="row-main"
-                    onClick={() => {
-                      goTo(bookmark.page);
-                      setPanel(null);
-                    }}
-                  >
-                    <span className="row-title">{bookmark.title}</span>
-                    <span className="row-sub">Page {bookmark.page}</span>
-                  </button>
-                  <button className="icon-btn" aria-label={`Remove bookmark ${bookmark.title}`} onClick={() => removeBookmark(bookmark.id)}>
-                    <Icon name="close" size={20} />
-                  </button>
+                  {renaming === bookmark.id ? (
+                    <RenameForm
+                      value={bookmark.title}
+                      label={`New name for ${bookmark.title}`}
+                      onSave={(name) => {
+                        renameBookmark(bookmark.id, name);
+                        setRenaming(null);
+                      }}
+                      onCancel={() => setRenaming(null)}
+                    />
+                  ) : (
+                    <>
+                      <button
+                        className="row-main"
+                        onClick={() => {
+                          goTo(bookmark.page);
+                          setPanel(null);
+                        }}
+                      >
+                        <span className="row-title">{bookmark.title}</span>
+                        <span className="row-sub">Page {bookmark.page}</span>
+                      </button>
+                      <button className="icon-btn" aria-label={`Rename bookmark ${bookmark.title}`} onClick={() => setRenaming(bookmark.id)}>
+                        <Icon name="rename" size={20} />
+                      </button>
+                      <button className="icon-btn" aria-label={`Remove bookmark ${bookmark.title}`} onClick={() => removeBookmark(bookmark.id)}>
+                        <Icon name="close" size={20} />
+                      </button>
+                    </>
+                  )}
                 </li>
               ))}
             </ul>

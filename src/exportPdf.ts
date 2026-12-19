@@ -93,8 +93,10 @@ async function drawText(pdf: PDFDocument, page: PDFPage, font: PDFFont, text: st
   page.pushOperators(popGraphicsState());
 }
 
-/** Build a copy of the score's PDF with every annotation drawn into it. */
-export async function buildAnnotatedPdf(score: Score): Promise<Uint8Array> {
+export type PageRange = { from: number; to: number };
+
+/** Build a copy of the score's PDF with every annotation drawn into it, optionally of only some pages. */
+export async function buildAnnotatedPdf(score: Score, range?: PageRange): Promise<Uint8Array> {
   const bytes = await getFile(score.id);
   if (!bytes) throw new Error('The file for this score is no longer stored on this device.');
   const pdf = await PDFDocument.load(bytes, { ignoreEncryption: true });
@@ -112,6 +114,7 @@ export async function buildAnnotatedPdf(score: Score): Promise<Uint8Array> {
   for (const record of await getAllItems(score.id)) {
     const page = pages[record.page - 1];
     if (!page || !record.items.length) continue;
+    if (range && (record.page < range.from || record.page > range.to)) continue;
 
     // Annotations are stored in the upright, y-down space PDF.js displays.
     // Invert that view transform so they land correctly on rotated or cropped pages too.
@@ -158,10 +161,16 @@ export async function buildAnnotatedPdf(score: Score): Promise<Uint8Array> {
     }
     page.pushOperators(popGraphicsState());
   }
+  if (range) {
+    // From the end, so the earlier pages keep their indexes while we go.
+    for (let i = pages.length - 1; i >= 0; i--) if (i + 1 < range.from || i + 1 > range.to) pdf.removePage(i);
+  }
   return pdf.save();
 }
 
-export async function exportAnnotatedPdf(score: Score) {
-  const bytes = await buildAnnotatedPdf(score);
-  await saveFile(new Blob([bytes as BlobPart], { type: 'application/pdf' }), `${score.name} (annotated).pdf`);
+export async function exportAnnotatedPdf(score: Score, range?: PageRange) {
+  const whole = !range || (range.from <= 1 && range.to >= score.pageCount);
+  const bytes = await buildAnnotatedPdf(score, whole ? undefined : range);
+  const pages = whole ? '' : range.from === range.to ? `, page ${range.from}` : `, pages ${range.from}-${range.to}`;
+  await saveFile(new Blob([bytes as BlobPart], { type: 'application/pdf' }), `${score.name} (annotated${pages}).pdf`);
 }

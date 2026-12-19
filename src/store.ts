@@ -112,6 +112,9 @@ export interface State {
   inkColor: string;
   highlightColor: string;
   sizes: Record<SizedTool, number>;
+  /** Colours picked beyond the built-in ones, most recent first. Shared by ink and highlighter. */
+  customColors: string[];
+  addCustomColor(color: string): void;
   stampKind: string;
   panel: Panel;
   toolsOpen: boolean;
@@ -159,6 +162,8 @@ export interface State {
   updateScore(id: string, patch: Partial<Pick<Score, 'name' | 'composer' | 'tags' | 'crop' | 'pageCrops' | 'scrollSpeed' | 'markScale' | 'tempo' | 'beats'>>): void;
   /** Carry on into the neighbouring tab (at the end or start of a score). */
   continueTab(dir: 1 | -1): void;
+  /** The setlist being played, in its own order, so a piece listed twice comes round again. */
+  run: { order: string[]; at: number } | null;
   /** Drop everything cached for a score whose pages were just edited. */
   pagesEdited(scoreId: string): Promise<void>;
 
@@ -177,6 +182,8 @@ export interface State {
   dismissGestureHint(): void;
   /** Re-read scores and setlists from storage (after a restore). */
   reloadLibrary(): Promise<void>;
+  /** Take on a saved pen setup (from this device, or a backup restored onto a new one). */
+  applyPen(pen: Partial<Record<string, unknown>>): void;
 
   loadItems(scoreId: string, page: number): Promise<void>;
   commitItems(scoreId: string, page: number, items: Item[]): void;
@@ -192,6 +199,7 @@ export interface State {
 
   addBookmark(title: string): void;
   removeBookmark(id: string): void;
+  renameBookmark(id: string, title: string): void;
   startLink(point: PagePoint): void;
   setLinkLabel(label: string): void;
   completeLink(target: PagePoint): void;
@@ -231,7 +239,9 @@ export interface State {
 }
 
 /** What is remembered of the pen between visits. */
-const PEN_KEYS = ['tool', 'inkColor', 'highlightColor', 'sizes', 'stampKind', 'shapeKind', 'eraserMode'] as const;
+const PEN_KEYS = ['tool', 'inkColor', 'highlightColor', 'sizes', 'stampKind', 'shapeKind', 'eraserMode', 'customColors'] as const;
+/** How many colours of your own are kept beside the built-in ones. */
+export const MAX_CUSTOM_COLORS = 3;
 type PenSetup = Pick<State, (typeof PEN_KEYS)[number]>;
 
 export const useStore = create<State>((set, get) => {
@@ -274,6 +284,7 @@ export const useStore = create<State>((set, get) => {
     ready: false,
     scores: {},
     setlists: [],
+    run: null,
     tabs: [],
     activeId: null,
     positions: {},
@@ -285,6 +296,12 @@ export const useStore = create<State>((set, get) => {
     tool: 'pen',
     inkColor: INK_COLORS[0],
     highlightColor: HIGHLIGHT_COLORS[0],
+    customColors: [],
+    addCustomColor(color) {
+      const c = color.toLowerCase();
+      if (![...INK_COLORS, ...HIGHLIGHT_COLORS].includes(c)) set({ customColors: [c, ...get().customColors.filter((x) => x !== c)].slice(0, MAX_CUSTOM_COLORS) });
+      get().setColor(c);
+    },
     sizes: { pen: MEDIUM, highlighter: MEDIUM, eraser: MEDIUM, shape: MEDIUM, text: MEDIUM, stamp: MEDIUM },
     stampKind: 'downbow',
     panel: null,
@@ -328,12 +345,7 @@ export const useStore = create<State>((set, get) => {
       set({ ready: true, scores, setlists, tabs, activeId, positions, settings: { ...DEFAULT_SETTINGS, ...settings }, customStamps: customStamps ?? [] });
       set({ lastBackupAt: lastBackupAt ?? null, backupSnoozedUntil: backupSnoozedUntil ?? 0, gestureHintSeen: !!gestureHintSeen });
       // The pen as it was left: tool, colours and each tool's size.
-      if (pen) {
-        const { sizes, ...rest } = pen;
-        const known = Object.fromEntries(Object.entries(rest).filter(([key, value]) => (PEN_KEYS as readonly string[]).includes(key) && typeof value === 'string'));
-        set({ ...known, sizes: { ...get().sizes, ...sizes } } as Partial<State>);
-        if (get().stampKind.startsWith('custom:') && !get().customStamps.some((c) => `custom:${c.id}` === get().stampKind)) set({ stampKind: 'downbow' });
-      }
+      if (pen) get().applyPen(pen);
       set({ folders: folders ?? [] });
       syncFolders();
     },
@@ -462,8 +474,25 @@ export const useStore = create<State>((set, get) => {
     },
 
     continueTab(dir) {
-      const { activeId, scores, settings, tabs } = get();
+      const { activeId, scores, settings, tabs, run } = get();
       if (!activeId || !settings.continueTabs) return;
+      // In a setlist, follow its order (repeats included) rather than the tabs.
+      if (run) {
+        let at = run.order[run.at] === activeId ? run.at : run.order.indexOf(activeId);
+        if (at >= 0) {
+          let next = at + dir;
+          while (run.order[next] && !tabs.includes(run.order[next])) next += dir;
+          const nextId = run.order[next];
+          if (!nextId) return;
+          at = next;
+          set({ run: { ...run, at } });
+          get().setPosition(nextId, { page: dir === 1 ? 1 : scores[nextId].pageCount, half: false });
+          get().setActive(nextId);
+          const again = run.order.slice(0, at).includes(nextId);
+          get().showToast(again ? `${scores[nextId].name} (again)` : scores[nextId].name);
+          return;
+        }
+      }
       const nextId = tabs[tabs.indexOf(activeId) + dir];
       if (!nextId) return;
       get().setPosition(nextId, { page: dir === 1 ? 1 : scores[nextId].pageCount, half: false });
@@ -571,8 +600,16 @@ export const useStore = create<State>((set, get) => {
       saveScore(id, clean);
     },
 
+    applyPen(pen) {
+      const { sizes, customColors, ...rest } = pen as Partial<PenSetup>;
+      const known = Object.fromEntries(Object.entries(rest).filter(([key, value]) => (PEN_KEYS as readonly string[]).includes(key) && typeof value === 'string'));
+      set({ ...known, sizes: { ...get().sizes, ...sizes }, ...(Array.isArray(customColors) ? { customColors: customColors.filter((c) => typeof c === 'string').slice(0, MAX_CUSTOM_COLORS) } : {}) } as Partial<State>);
+      if (get().stampKind.startsWith('custom:') && !get().customStamps.some((c) => `custom:${c.id}` === get().stampKind)) set({ stampKind: 'downbow' });
+    },
+
     async reloadLibrary() {
-      const [scoreList, setlists, customStamps] = await Promise.all([db.getScores(), db.getSetlists(), db.getValue<CustomStamp[]>('customStamps')]);
+      const [scoreList, setlists, customStamps, folders] = await Promise.all([db.getScores(), db.getSetlists(), db.getValue<CustomStamp[]>('customStamps'), db.getValue<string[]>('folders')]);
+      if (folders?.length) saveFolders([...get().folders, ...folders]);
       const scores = Object.fromEntries(scoreList.filter((s) => !pendingDeletes.has(s.id)).map((s) => [s.id, s]));
       set((s) => ({
         scores,
@@ -754,6 +791,11 @@ export const useStore = create<State>((set, get) => {
       saveScore(activeId, { bookmarks });
     },
 
+    renameBookmark(id, title) {
+      const { activeId, scores } = get();
+      if (activeId && title.trim()) saveScore(activeId, { bookmarks: scores[activeId].bookmarks.map((b) => (b.id === id ? { ...b, title: title.trim() } : b)) });
+    },
+
     removeBookmark(id) {
       const { activeId, scores } = get();
       if (activeId) saveScore(activeId, { bookmarks: scores[activeId].bookmarks.filter((b) => b.id !== id) });
@@ -855,11 +897,12 @@ export const useStore = create<State>((set, get) => {
       const { setlists, scores, tabs } = get();
       const setlist = setlists.find((s) => s.id === id);
       if (!setlist) return;
-      const next = [...new Set(setlist.scoreIds.filter((scoreId) => scores[scoreId]))];
+      const order = setlist.scoreIds.filter((scoreId) => scores[scoreId]);
+      const next = [...new Set(order)];
       if (!next.length) return get().showToast('This setlist has no scores yet.');
       const before = { tabs, activeId: get().activeId, positions: get().positions };
       tabs.filter((tab) => !next.includes(tab)).forEach(releaseDoc);
-      set({ tabs: next, activeId: next[0], panel: null, annotating: false, pendingLink: null });
+      set({ tabs: next, activeId: next[0], panel: null, annotating: false, pendingLink: null, run: { order, at: 0 } });
       next.forEach((scoreId) => get().setPosition(scoreId, { page: 1, half: false }));
       // A setlist takes the place of the open tabs; offer them back if any were closed.
       if (before.tabs.some((tab) => !next.includes(tab))) {
@@ -867,7 +910,7 @@ export const useStore = create<State>((set, get) => {
           label: 'Undo',
           run: () => {
             const tabsNow = before.tabs.filter((tab) => get().scores[tab]);
-            set({ tabs: tabsNow, activeId: before.activeId && tabsNow.includes(before.activeId) ? before.activeId : (tabsNow[0] ?? null) });
+            set({ run: null, tabs: tabsNow, activeId: before.activeId && tabsNow.includes(before.activeId) ? before.activeId : (tabsNow[0] ?? null) });
             tabsNow.forEach((scoreId) => before.positions[scoreId] && get().setPosition(scoreId, before.positions[scoreId]));
           },
         });
