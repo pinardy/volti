@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { detectCrop } from '../crop';
 import { pageSize, renderPageToCanvas } from '../pdf';
 import { usePresence } from '../presence';
 import { pageKey, useStore } from '../store';
 import { applyPageEdits, isUnchanged, planOf, type PlanPage } from '../pageEdit';
+import { startReorder } from '../reorder';
 import { readOutline, type OutlineEntry } from '../pdf';
 import { layerOf, layersOf, scaleMarks, uid, type Crop, type Item, type Score } from '../types';
 import { Icon } from './Icon';
@@ -38,9 +39,11 @@ interface ThumbProps {
   rotate?: number;
   dim?: boolean;
   onPick(): void;
+  /** Lets the page be dragged to a new place. */
+  onDragStart?(e: ReactPointerEvent<HTMLButtonElement>): void;
 }
 
-export function Thumb({ scoreId, page, current, title, note, label, rotate = 0, dim, onPick }: ThumbProps) {
+export function Thumb({ scoreId, page, current, title, note, label, rotate = 0, dim, onPick, onDragStart }: ThumbProps) {
   const ref = useRef<HTMLButtonElement>(null);
   const rev = useStore((s) => s.scores[scoreId]?.rev ?? 0);
   const [src, setSrc] = useState(() => thumbs.get(`${scoreId}:${rev}:${page}`) ?? '');
@@ -81,9 +84,9 @@ export function Thumb({ scoreId, page, current, title, note, label, rotate = 0, 
   const turn = rotate ? { transform: `rotate(${rotate}deg)${sideways ? ` scale(${Math.min(pt.w / pt.h, pt.h / pt.w)})` : ''}` } : {};
 
   return (
-    <button ref={ref} className={`thumb${current ? ' is-current' : ''}${dim ? ' is-dim' : ''}`} onClick={onPick} aria-pressed={label !== undefined ? current : undefined} aria-label={label ?? `Page ${page}${title ? `, ${title}` : ''}`}>
+    <button ref={ref} className={`thumb${current ? ' is-current' : ''}${dim ? ' is-dim' : ''}`} onClick={onPick} onPointerDown={onDragStart} aria-pressed={label !== undefined ? current : undefined} aria-label={label ?? `Page ${page}${title ? `, ${title}` : ''}`}>
       <span className="thumb-page" style={{ ...(pt ? { aspectRatio: `${pt.w} / ${pt.h}` } : {}), ...turn }}>
-        {src && <img src={src} alt="" />}
+        {src && <img src={src} alt="" draggable={false} />}
         {pt && items.length > 0 && <StaticInk items={items} w={pt.w} h={pt.h} />}
         {title && <span className="ribbon" />}
       </span>
@@ -95,9 +98,9 @@ export function Thumb({ scoreId, page, current, title, note, label, rotate = 0, 
   );
 }
 
-function BlankThumb({ current, label, onPick }: { current: boolean; label: string; onPick(): void }) {
+function BlankThumb({ current, label, onPick, onDragStart }: { current: boolean; label: string; onPick(): void; onDragStart?(e: ReactPointerEvent<HTMLButtonElement>): void }) {
   return (
-    <button className={`thumb${current ? ' is-current' : ''}`} onClick={onPick} aria-pressed={current} aria-label={label}>
+    <button className={`thumb${current ? ' is-current' : ''}`} onClick={onPick} onPointerDown={onDragStart} aria-pressed={current} aria-label={label}>
       <span className="thumb-page thumb-blank" />
       <span className="thumb-label">Blank</span>
     </button>
@@ -134,6 +137,22 @@ function PageEditor({ score, onDone }: { score: Score; onDone(): void }) {
       return next;
     });
 
+  // Drag a page to a new place: straight away with a mouse, after a press and hold with a finger, so a swipe still scrolls.
+  const drag = (e: ReactPointerEvent<HTMLButtonElement>) =>
+    startReorder(e, {
+      item: e.currentTarget,
+      container: e.currentTarget.parentElement!,
+      selector: ':scope > .thumb',
+      axis: 'grid',
+      holdForTouch: true,
+      onDrop: (from, to) =>
+        setPlan((current) => {
+          const next = [...current];
+          next.splice(to, 0, ...next.splice(from, 1));
+          return next;
+        }),
+    });
+
   const afterSelection = (make: (p: PlanPage) => PlanPage[]) =>
     setPlan((current) => current.flatMap((p) => (picked.has(p.key) ? [p, ...make(p)] : [p])));
 
@@ -156,7 +175,7 @@ function PageEditor({ score, onDone }: { score: Score; onDone(): void }) {
   return (
     <>
       <div className="page-tools" role="toolbar" aria-label="Edit pages">
-        <span className="page-tools-count">{n ? `${n} selected` : 'Tap pages to select them'}</span>
+        <span className="page-tools-count">{n ? `${n} selected` : 'Tap pages to select them, drag to move one'}</span>
         <button className="btn" disabled={!n} onClick={() => move(-1)}>
           <Icon name="left" size={18} />
           Earlier
@@ -222,9 +241,10 @@ function PageEditor({ score, onDone }: { score: Score; onDone(): void }) {
               note={p.out ? 'New score' : p.src !== score.id ? scores[p.src]?.name : undefined}
               label={`Page ${i + 1}${p.src !== score.id ? ` from ${scores[p.src]?.name}` : ''}${p.out ? ', moving to a new score' : ''}`}
               onPick={() => toggle(p.key)}
+              onDragStart={drag}
             />
           ) : (
-            <BlankThumb key={p.key} current={picked.has(p.key)} label={`Page ${i + 1}, blank`} onPick={() => toggle(p.key)} />
+            <BlankThumb key={p.key} current={picked.has(p.key)} label={`Page ${i + 1}, blank`} onPick={() => toggle(p.key)} onDragStart={drag} />
           ),
         )}
       </div>
