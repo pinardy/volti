@@ -89,6 +89,8 @@ const COLOR_NAMES: Record<string, string> = Object.fromEntries([
 
 export function AnnotateBar() {
   const tool = useStore((s) => s.tool);
+  // While the stylus side button is held the eraser lights up instead of the chosen tool.
+  const penErasing = useStore((s) => s.penErasing);
   const inkColor = useStore((s) => s.inkColor);
   const highlightColor = useStore((s) => s.highlightColor);
   const size = useStore((s) => s.size);
@@ -117,7 +119,7 @@ export function AnnotateBar() {
        <div className="annotate-tools" role="toolbar" aria-label="Annotation tools">
         <div className="group">
           {TOOLS.map(({ tool: t, icon, label }) => (
-            <button key={t} className={`icon-btn${tool === t ? ' is-on' : ''}`} aria-label={label} aria-pressed={tool === t} onClick={() => setTool(t)}>
+            <button key={t} className={`icon-btn${(penErasing ? t === 'eraser' : tool === t) ? ' is-on' : ''}`} aria-label={label} aria-pressed={tool === t} onClick={() => setTool(t)}>
               <Icon name={icon} />
             </button>
           ))}
