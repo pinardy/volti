@@ -26,6 +26,32 @@ interface View {
 
 const HOME: View = { zoom: 1, tx: 0, ty: 0 };
 const MAX_ZOOM = 4;
+/** Below this the page springs back to fit. */
+const SNAP_ZOOM = 1.06;
+/** How far past its limits a pinch may stretch the zoom, in log units: about 25% beyond the maximum, 30% below fit. */
+const ZOOM_STRETCH = 0.25;
+const ZOOM_SQUASH = 0.35;
+const SETTLE_MS = 260;
+/** A pan released faster than this (pixels a millisecond) carries on gliding. */
+const FLING_SPEED = 0.25;
+/** How quickly a glide slows down: its speed falls by e every this many milliseconds. */
+const FLING_DECAY_MS = 325;
+
+/** Resistance past an edge: the further you pull, the less it moves, never beyond `size`. */
+const rubber = (over: number, size: number) => (1 - 1 / ((over * 0.55) / size + 1)) * size;
+const unrubber = (shown: number, size: number) => (size / 0.55) * (1 / (1 - Math.min(shown, size * 0.999) / size) - 1);
+
+/** Let a value run past [lo, hi] with resistance, or undo that to recover the value the finger asked for. */
+const band = (v: number, lo: number, hi: number, size: number) => (v < lo ? lo - rubber(lo - v, size) : v > hi ? hi + rubber(v - hi, size) : v);
+const unband = (v: number, lo: number, hi: number, size: number) => (v < lo ? lo - unrubber(lo - v, size) : v > hi ? hi + unrubber(v - hi, size) : v);
+
+const bandZoom = (z: number) =>
+  z > MAX_ZOOM ? MAX_ZOOM * Math.exp(rubber(Math.log(z / MAX_ZOOM), ZOOM_STRETCH)) : z < 1 ? Math.exp(-rubber(-Math.log(z), ZOOM_SQUASH)) : z;
+const unbandZoom = (z: number) =>
+  z > MAX_ZOOM ? MAX_ZOOM * Math.exp(unrubber(Math.log(z / MAX_ZOOM), ZOOM_STRETCH)) : z < 1 ? Math.exp(-unrubber(-Math.log(z), ZOOM_SQUASH)) : z;
+
+const zoomStepOf = (zoom: number) => (zoom <= 1.25 ? 1 : zoom <= 2.4 ? 2 : 3);
+const reduceMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 type Sizes = Record<number, { w: number; h: number }>;
 
@@ -65,23 +91,39 @@ function PagedViewer({ scoreId }: { scoreId: string }) {
   const turn = useStore((s) => s.turn);
 
   const frameRef = useRef<HTMLDivElement>(null);
+  const spreadRef = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState({ w: 0, h: 0 });
-  const [view, setView] = useState<View>(HOME);
-  const viewRef = useRef(view);
-  viewRef.current = view;
+  const boxRef = useRef(box);
+  // The zoom and pan live outside React: a gesture moves the page every frame,
+  // and re-rendering the viewer that often is what makes zooming stutter.
+  // React hears about the view only once it comes to rest.
+  const viewRef = useRef<View>(HOME);
+  const [zoomed, setZoomed] = useState(false);
   const [zoomStep, setZoomStep] = useState(1);
+  const anim = useRef(0);
+  const wheelTimer = useRef(0);
+  /** Where the fingers last pinched, in the frame: a zoom stretched past the maximum springs back around it. */
+  const focus = useRef<{ x: number; y: number } | null>(null);
 
   useEffect(() => {
     const frame = frameRef.current!;
     const observer = new ResizeObserver(() => {
       const w = frame.clientWidth;
       const h = frame.clientHeight;
+      boxRef.current = { w, h };
       setBox({ w, h });
       // Keep the zoom level (handy for cropping margins) but stay inside the new frame.
-      setView((v) => ({ zoom: v.zoom, tx: Math.min(0, Math.max(w - w * v.zoom, v.tx)), ty: Math.min(0, Math.max(h - h * v.zoom, v.ty)) }));
+      stopAnim();
+      const v = viewRef.current;
+      commit({ zoom: v.zoom, tx: Math.min(0, Math.max(w - w * v.zoom, v.tx)), ty: Math.min(0, Math.max(h - h * v.zoom, v.ty)) });
     });
     observer.observe(frame);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(anim.current);
+      window.clearTimeout(wheelTimer.current);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Claim every touch move on the page area. Without this the browser still treats a brisk
@@ -111,54 +153,178 @@ function PagedViewer({ scoreId }: { scoreId: string }) {
   const needed = [...new Set([...shown, Math.min(count, shown[shown.length - 1] + 1)])];
   const { sizes, failed } = usePageSizes(scoreId, needed);
 
-  const clamp = (v: View): View => {
-    const zoom = Math.max(1, Math.min(MAX_ZOOM, v.zoom));
-    return {
-      zoom,
-      tx: Math.min(0, Math.max(box.w - box.w * zoom, v.tx)),
-      ty: Math.min(0, Math.max(box.h - box.h * zoom, v.ty)),
-    };
+  // ---- Moving the page.
+
+  /** Where the page may sit at a zoom: anywhere that leaves no gap at the edges, or centred when smaller than the frame. */
+  const bounds = (zoom: number) => {
+    const { w, h } = boxRef.current;
+    const x = w - w * zoom;
+    const y = h - h * zoom;
+    return zoom >= 1 ? { minX: x, maxX: 0, minY: y, maxY: 0 } : { minX: x / 2, maxX: x / 2, minY: y / 2, maxY: y / 2 };
   };
 
-  const settle = (v: View) => {
-    const next = v.zoom < 1.06 ? HOME : clamp(v);
-    setView(next);
-    setZoomStep(next.zoom <= 1.25 ? 1 : next.zoom <= 2.4 ? 2 : 3);
+  /** Where the page comes to rest: fitted, or zoomed in with no gap at the edges. */
+  const restingOf = (v: View): View => {
+    if (v.zoom < SNAP_ZOOM) return HOME;
+    let { zoom, tx, ty } = v;
+    if (zoom > MAX_ZOOM) {
+      // Shrink back around the point the fingers were on, not the corner of the page.
+      const f = focus.current ?? { x: boxRef.current.w / 2, y: boxRef.current.h / 2 };
+      const ratio = MAX_ZOOM / zoom;
+      tx = f.x - (f.x - tx) * ratio;
+      ty = f.y - (f.y - ty) * ratio;
+      zoom = MAX_ZOOM;
+    }
+    const b = bounds(zoom);
+    return { zoom, tx: Math.min(b.maxX, Math.max(b.minX, tx)), ty: Math.min(b.maxY, Math.max(b.minY, ty)) };
+  };
+
+  /** A position the fingers asked for, stretched with resistance where it goes past an edge. */
+  const stretch = (zoom: number, tx: number, ty: number): View => {
+    const b = bounds(zoom);
+    const { w, h } = boxRef.current;
+    return { zoom, tx: band(tx, b.minX, b.maxX, w), ty: band(ty, b.minY, b.maxY, h) };
+  };
+
+  /** The position the fingers would have asked for to put the page where it is now. */
+  const unstretch = (v: View) => {
+    const b = bounds(v.zoom);
+    const { w, h } = boxRef.current;
+    return { tx: unband(v.tx, b.minX, b.maxX, w), ty: unband(v.ty, b.minY, b.maxY, h) };
+  };
+
+  const paint = (v: View) => {
+    viewRef.current = v;
+    const el = spreadRef.current;
+    if (el) el.style.transform = `translate(${v.tx}px, ${v.ty}px) scale(${v.zoom})`;
+  };
+
+  /** While a gesture runs, keep the page on its own layer so moving it never repaints the music. */
+  const moving = (on: boolean) => frameRef.current?.classList.toggle('is-moving', on);
+
+  /** The page has come to rest: draw it sharp for the new zoom and show or hide Fit page. */
+  const commit = (v: View) => {
+    paint(v);
+    moving(false);
+    focus.current = null;
+    setZoomed(v.zoom > 1);
+    setZoomStep(zoomStepOf(v.zoom));
+  };
+
+  const stopAnim = () => {
+    cancelAnimationFrame(anim.current);
+    anim.current = 0;
+  };
+
+  /** Glide to a view, slowing as it arrives. */
+  const animateTo = (target: View) => {
+    stopAnim();
+    const from = viewRef.current;
+    const still = from.zoom === target.zoom && from.tx === target.tx && from.ty === target.ty;
+    if (still || reduceMotion()) return commit(target);
+    moving(true);
+    const t0 = performance.now();
+    const step = (now: number) => {
+      const p = Math.min(1, (now - t0) / SETTLE_MS);
+      const k = 1 - (1 - p) ** 3;
+      if (p >= 1) {
+        anim.current = 0;
+        return commit(target);
+      }
+      paint({ zoom: from.zoom + (target.zoom - from.zoom) * k, tx: from.tx + (target.tx - from.tx) * k, ty: from.ty + (target.ty - from.ty) * k });
+      anim.current = requestAnimationFrame(step);
+    };
+    anim.current = requestAnimationFrame(step);
+  };
+
+  const settle = () => animateTo(restingOf(viewRef.current));
+
+  /** Carry on panning after a quick release, slowing down, and stop at the edges. */
+  const fling = (vx: number, vy: number) => {
+    stopAnim();
+    if (reduceMotion()) return settle();
+    moving(true);
+    let last = performance.now();
+    const step = (now: number) => {
+      const dt = Math.min(32, now - last);
+      last = now;
+      const v = viewRef.current;
+      const b = bounds(v.zoom);
+      let tx = v.tx + vx * dt;
+      let ty = v.ty + vy * dt;
+      if (tx < b.minX || tx > b.maxX) {
+        tx = Math.min(b.maxX, Math.max(b.minX, tx));
+        vx = 0;
+      }
+      if (ty < b.minY || ty > b.maxY) {
+        ty = Math.min(b.maxY, Math.max(b.minY, ty));
+        vy = 0;
+      }
+      const decay = Math.exp(-dt / FLING_DECAY_MS);
+      vx *= decay;
+      vy *= decay;
+      paint({ zoom: v.zoom, tx, ty });
+      if (Math.hypot(vx, vy) > 0.02) anim.current = requestAnimationFrame(step);
+      else {
+        anim.current = 0;
+        commit(viewRef.current);
+      }
+    };
+    anim.current = requestAnimationFrame(step);
   };
 
   // ---- Two-finger pinch and pan (tracked in the capture phase so it also works over the ink layer).
   const touches = useRef(new Map<number, { x: number; y: number }>());
-  const pinch = useRef<{ distance: number; cx: number; cy: number; view: View } | null>(null);
+  /** The pinch so far: where it started, and the view then, as the fingers would have asked for it (before any stretch). */
+  const pinch = useRef<{ distance: number; cx: number; cy: number; zoom: number; rawZoom: number; tx: number; ty: number; left: number; top: number } | null>(null);
   const suppressTap = useRef(false);
 
   // A stylus landing cancels any pinch or pan the resting hand had started.
   useEffect(
     () =>
       gestures.onPenDown(() => {
-        if (pinch.current) setView(pinch.current.view);
+        const busy = pinch.current || single.current?.moved || anim.current;
         pinch.current = null;
         single.current = null;
         touches.current.clear();
         suppressTap.current = true;
+        if (busy) settle();
       }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
   );
 
-  const pinchGeometry = () => {
+  const startPinch = () => {
     const [a, b] = [...touches.current.values()];
+    // Measure the frame once: reading layout on every move, after writing the transform, would force a reflow each frame.
     const rect = frameRef.current!.getBoundingClientRect();
-    return { distance: Math.hypot(a.x - b.x, a.y - b.y) || 1, cx: (a.x + b.x) / 2 - rect.left, cy: (a.y + b.y) / 2 - rect.top };
+    const v = viewRef.current;
+    const raw = unstretch(v);
+    pinch.current = {
+      distance: Math.hypot(a.x - b.x, a.y - b.y) || 1,
+      cx: (a.x + b.x) / 2 - rect.left,
+      cy: (a.y + b.y) / 2 - rect.top,
+      zoom: v.zoom,
+      rawZoom: unbandZoom(v.zoom),
+      tx: raw.tx,
+      ty: raw.ty,
+      left: rect.left,
+      top: rect.top,
+    };
   };
 
   const onPointerDownCapture = (e: ReactPointerEvent) => {
     if (e.pointerType !== 'touch' || gestures.isPalm('touch') || useStore.getState().locked) return;
+    // A finger landing catches the page if it is still gliding or springing back.
+    stopAnim();
     touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (touches.current.size === 2) {
       gestures.pinching = true;
       gestures.cancelDrawing();
       single.current = null;
       suppressTap.current = true;
-      pinch.current = { ...pinchGeometry(), view: viewRef.current };
+      moving(true);
+      startPinch();
     }
   };
 
@@ -169,11 +335,16 @@ function PagedViewer({ scoreId }: { scoreId: string }) {
     touch.y = e.clientY;
     const start = pinch.current;
     if (!start || touches.current.size < 2) return;
-    const now = pinchGeometry();
-    const zoom = Math.max(0.8, Math.min(MAX_ZOOM, (start.view.zoom * now.distance) / start.distance));
-    const ratio = zoom / start.view.zoom;
-    const next = { zoom, tx: now.cx - (start.cx - start.view.tx) * ratio, ty: now.cy - (start.cy - start.view.ty) * ratio };
-    setView(zoom >= 1 ? clamp(next) : next);
+    const [a, b] = [...touches.current.values()];
+    const distance = Math.hypot(a.x - b.x, a.y - b.y) || 1;
+    const cx = (a.x + b.x) / 2 - start.left;
+    const cy = (a.y + b.y) / 2 - start.top;
+    focus.current = { x: cx, y: cy };
+    // Zoom past the limits stretches with resistance, and springs back on release.
+    const zoom = bandZoom((start.rawZoom * distance) / start.distance);
+    // Keep the point that was under the fingers under them as they move apart and travel.
+    const ratio = zoom / start.zoom;
+    paint(stretch(zoom, cx - (start.cx - start.tx) * ratio, cy - (start.cy - start.ty) * ratio));
   };
 
   const onPointerEndCapture = (e: ReactPointerEvent) => {
@@ -181,34 +352,88 @@ function PagedViewer({ scoreId }: { scoreId: string }) {
     if (pinch.current && touches.current.size < 2) {
       pinch.current = null;
       gestures.lastPinchAt = performance.now();
-      settle(viewRef.current);
+      const [rest] = [...touches.current.entries()];
+      if (rest && e.type !== 'pointercancel' && viewRef.current.zoom > 1) {
+        // One finger lifted: the other carries on panning, rather than the page freezing under it.
+        const [id, at] = rest;
+        single.current = { id, x: at.x, y: at.y, at: performance.now(), view: viewRef.current, moved: true, px: at.x, py: at.y, samples: [] };
+      } else settle();
     }
     if (touches.current.size === 0) gestures.pinching = false;
   };
 
   // ---- One finger (or the mouse): pan when zoomed in, swipe to turn otherwise.
-  const single = useRef<{ id: number; x: number; y: number; at: number; view: View; moved: boolean } | null>(null);
+  const single = useRef<{
+    id: number;
+    x: number;
+    y: number;
+    at: number;
+    view: View;
+    moved: boolean;
+    /** Where the pan is measured from: the point where the finger passed the slop, so the page does not jump to catch up. */
+    px: number;
+    py: number;
+    /** Recent positions, to tell how fast the page was moving when let go. */
+    samples: { t: number; x: number; y: number }[];
+  } | null>(null);
 
   const onPointerDown = (e: ReactPointerEvent) => {
     if (gestures.pinching || gestures.isPalm(e.pointerType)) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
+    stopAnim();
     suppressTap.current = false;
-    single.current = { id: e.pointerId, x: e.clientX, y: e.clientY, at: performance.now(), view: viewRef.current, moved: false };
+    single.current = { id: e.pointerId, x: e.clientX, y: e.clientY, at: performance.now(), view: viewRef.current, moved: false, px: 0, py: 0, samples: [] };
   };
 
   const onPointerMove = (e: ReactPointerEvent) => {
     const s = single.current;
     if (!s || s.id !== e.pointerId) return;
-    const dx = e.clientX - s.x;
-    const dy = e.clientY - s.y;
-    if (!s.moved && Math.hypot(dx, dy) > 10) s.moved = true;
-    if (s.moved && s.view.zoom > 1 && !useStore.getState().locked) setView(clamp({ zoom: s.view.zoom, tx: s.view.tx + dx, ty: s.view.ty + dy }));
+    if (!s.moved && Math.hypot(e.clientX - s.x, e.clientY - s.y) > 10) {
+      s.moved = true;
+      s.px = e.clientX;
+      s.py = e.clientY;
+      s.view = viewRef.current;
+    }
+    if (!s.moved || s.view.zoom <= 1 || useStore.getState().locked) return;
+    moving(true);
+    const now = performance.now();
+    s.samples.push({ t: now, x: e.clientX, y: e.clientY });
+    while (s.samples.length > 2 && now - s.samples[0].t > 100) s.samples.shift();
+    const raw = unstretch(s.view);
+    paint(stretch(s.view.zoom, raw.tx + e.clientX - s.px, raw.ty + e.clientY - s.py));
+  };
+
+  /** A pan has ended: glide on if it was let go quickly, otherwise come to rest. */
+  const endPan = (s: NonNullable<typeof single.current>) => {
+    const v = viewRef.current;
+    const rest = restingOf(v);
+    const first = s.samples[0];
+    const last = s.samples[s.samples.length - 1];
+    const dt = first && last ? last.t - first.t : 0;
+    const recent = last && performance.now() - last.t < 60;
+    const inside = rest.zoom === v.zoom && rest.tx === v.tx && rest.ty === v.ty;
+    if (inside && recent && dt > 0) {
+      const vx = (last.x - first.x) / dt;
+      const vy = (last.y - first.y) / dt;
+      if (Math.hypot(vx, vy) > FLING_SPEED) return fling(vx, vy);
+    }
+    animateTo(rest);
+  };
+
+  const onPointerCancel = (e: ReactPointerEvent) => {
+    const s = single.current;
+    if (!s || s.id !== e.pointerId) return;
+    single.current = null;
+    if (s.moved) settle();
   };
 
   const onPointerUp = (e: ReactPointerEvent) => {
     const s = single.current;
     if (!s || s.id !== e.pointerId) return;
     single.current = null;
+    if (s.moved && s.view.zoom > 1) return endPan(s);
+    // A finger that caught a glide or a spring-back may have left the page past an edge; let it come to rest.
+    settle();
     const quick = performance.now() - s.at < 700;
     if (!s.moved) {
       // A tap. (Handled here, not on "click": browsers swallow the click that follows a quick swipe.)
@@ -236,15 +461,26 @@ function PagedViewer({ scoreId }: { scoreId: string }) {
     }
   };
 
+  // Ctrl + wheel, which is also what a trackpad pinch sends. It arrives in small steps, so
+  // follow each one straight away and only snap back to fit once the steps stop.
   const onWheel = (e: ReactWheelEvent) => {
     if (!e.ctrlKey || useStore.getState().locked) return;
+    stopAnim();
     const rect = frameRef.current!.getBoundingClientRect();
     const v = viewRef.current;
     const zoom = Math.max(1, Math.min(MAX_ZOOM, v.zoom * Math.exp(-e.deltaY / 240)));
     const ratio = zoom / v.zoom;
     const cx = e.clientX - rect.left;
     const cy = e.clientY - rect.top;
-    settle({ zoom, tx: cx - (cx - v.tx) * ratio, ty: cy - (cy - v.ty) * ratio });
+    const b = bounds(zoom);
+    moving(true);
+    paint({
+      zoom,
+      tx: Math.min(b.maxX, Math.max(b.minX, cx - (cx - v.tx) * ratio)),
+      ty: Math.min(b.maxY, Math.max(b.minY, cy - (cy - v.ty) * ratio)),
+    });
+    window.clearTimeout(wheelTimer.current);
+    wheelTimer.current = window.setTimeout(settle, 160);
   };
 
   const slot = spread ? box.w / 2 : box.w;
@@ -270,11 +506,11 @@ function PagedViewer({ scoreId }: { scoreId: string }) {
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
-      onPointerCancel={() => (single.current = null)}
+      onPointerCancel={onPointerCancel}
       onWheel={onWheel}
     >
       {failed && <p className="viewer-message">{failed}</p>}
-      <div className="spread" style={{ transform: `translate(${view.tx}px, ${view.ty}px) scale(${view.zoom})` }}>
+      <div className="spread" ref={spreadRef}>
         {half
           ? (() => {
               const current = fit(page);
@@ -301,11 +537,11 @@ function PagedViewer({ scoreId }: { scoreId: string }) {
               ) : null;
             })}
       </div>
-      {view.zoom > 1 && !locked && (
+      {zoomed && !locked && (
         <button
           className="zoom-reset"
           onPointerDown={(e) => e.stopPropagation()}
-          onClick={() => settle(HOME)}
+          onClick={() => animateTo(HOME)}
         >
           Fit page
         </button>

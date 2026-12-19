@@ -511,6 +511,11 @@ button:disabled {
   transform-origin: 0 0;
 }
 
+/* Only while a pinch, pan or glide is moving the page: a layer of its own the whole time would leave the music blurry once zoomed. */
+.viewer.is-moving .spread {
+  will-change: transform;
+}
+
 .leaf {
   position: relative;
   flex: none;
