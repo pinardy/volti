@@ -151,7 +151,11 @@ function PageEditor({ score, onDone }: { score: Score; onDone(): void }) {
         setPlan((current) => {
           const next = [...current];
           next.splice(to, 0, ...next.splice(from, 1));
-          return next;
+          // Dragging one of several selected pages brings the others along, in their order, to where it lands.
+          if (!picked.has(current[from].key) || picked.size < 2) return next;
+          const before = next.slice(0, to).filter((p) => !picked.has(p.key)).length;
+          const rest = next.filter((p) => !picked.has(p.key));
+          return [...rest.slice(0, before), ...current.filter((p) => picked.has(p.key)), ...rest.slice(before)];
         }),
     });
 
@@ -177,7 +181,7 @@ function PageEditor({ score, onDone }: { score: Score; onDone(): void }) {
   return (
     <>
       <div className="page-tools" role="toolbar" aria-label="Edit pages">
-        <span className="page-tools-count">{n ? `${n} selected` : 'Tap pages to select them, drag to move one'}</span>
+        <span className="page-tools-count">{n > 1 ? `${n} selected. Drag one to move them all` : n ? '1 selected' : 'Tap pages to select them, drag to move one'}</span>
         <button className="btn" disabled={!n} onClick={() => move(-1)}>
           <Icon name="left" size={18} />
           Earlier

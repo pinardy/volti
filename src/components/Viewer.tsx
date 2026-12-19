@@ -32,6 +32,10 @@ const SNAP_ZOOM = 1.06;
 const ZOOM_STRETCH = 0.25;
 const ZOOM_SQUASH = 0.35;
 const SETTLE_MS = 260;
+/** Two taps this close together, in time and place, are a double tap, which zooms to this level. */
+const DOUBLE_TAP_MS = 260;
+const DOUBLE_TAP_PX = 40;
+const DOUBLE_TAP_ZOOM = 2.5;
 /** A pan released faster than this (pixels a millisecond) carries on gliding. */
 const FLING_SPEED = 0.25;
 /** How quickly a glide slows down: its speed falls by e every this many milliseconds. */
@@ -440,7 +444,7 @@ function PagedViewer({ scoreId }: { scoreId: string }) {
       // While annotating in stylus-only mode a finger tap does nothing, so a resting palm cannot flip the page.
       const st = useStore.getState();
       const palmSafe = e.pointerType === 'touch' && st.annotating && st.settings.stylusOnly;
-      if (quick && !palmSafe && !suppressTap.current && !gestures.consumed.has(e.nativeEvent)) tap(e.clientX);
+      if (quick && !palmSafe && !suppressTap.current && !gestures.consumed.has(e.nativeEvent)) tap(e.clientX, e.clientY);
       return;
     }
     const dx = e.clientX - s.x;
@@ -449,7 +453,10 @@ function PagedViewer({ scoreId }: { scoreId: string }) {
   };
 
   // Taps: left and right edges turn the page, the middle shows or hides the bars.
-  const tap = (clientX: number) => {
+  // Two quick taps in the middle zoom in on that spot, or back out to the whole page.
+  const middleTap = useRef({ timer: 0, x: 0, y: 0 });
+  useEffect(() => () => window.clearTimeout(middleTap.current.timer), []);
+  const tap = (clientX: number, clientY: number) => {
     const rect = frameRef.current!.getBoundingClientRect();
     const fraction = (clientX - rect.left) / rect.width;
     if (fraction < 0.22) turn(-1);
@@ -457,7 +464,28 @@ function PagedViewer({ scoreId }: { scoreId: string }) {
     else {
       const s = useStore.getState();
       if (s.locked) s.showToast('Performance lock is on. Press and hold the lock button to unlock.');
-      else if (!s.annotating && !s.pendingLink) s.setBarsVisible(!s.barsVisible);
+      else if (!s.annotating && !s.pendingLink) {
+        const last = middleTap.current;
+        if (last.timer && Math.hypot(clientX - last.x, clientY - last.y) < DOUBLE_TAP_PX) {
+          window.clearTimeout(last.timer);
+          last.timer = 0;
+          const x = clientX - rect.left;
+          const y = clientY - rect.top;
+          animateTo(viewRef.current.zoom > 1 ? HOME : restingOf({ zoom: DOUBLE_TAP_ZOOM, tx: x - x * DOUBLE_TAP_ZOOM, ty: y - y * DOUBLE_TAP_ZOOM }));
+          return;
+        }
+        // The bars wait a moment for a second tap. Showing them at once would resize the page under the zoom.
+        window.clearTimeout(last.timer);
+        middleTap.current = {
+          x: clientX,
+          y: clientY,
+          timer: window.setTimeout(() => {
+            middleTap.current.timer = 0;
+            const now = useStore.getState();
+            now.setBarsVisible(!now.barsVisible);
+          }, DOUBLE_TAP_MS),
+        };
+      }
     }
   };
 

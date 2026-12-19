@@ -95,6 +95,8 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
   const [live, setLive] = useState<{ tool: 'pen' | 'highlighter'; color: string; width: number; filled: boolean; d: string } | null>(null);
   const [working, setWorking] = useState<Item[] | null>(null);
   const [overlay, setOverlay] = useState<{ kind: 'shape' | 'lasso' | 'snip'; d: string; color?: string; width?: number } | null>(null);
+  /** Where the eraser is and how far it reaches, in page points, while erasing. */
+  const [reach, setReach] = useState<{ x: number; y: number; r: number } | null>(null);
   const [transform, setTransform] = useState<{ ids: string[]; dx: number; dy: number; k: number; box?: Box } | null>(null);
   const [editor, setEditor] = useState<Editor | null>(null);
   const [naming, setNaming] = useState(false);
@@ -181,6 +183,7 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
     const p = toPage(e);
     const reach = ERASER_RADII[useStore.getState().sizes.eraser];
     const radius = (g.part ? (reach * 2) / 3 : reach) * p.perPx;
+    setReach({ x: p.x, y: p.y, r: radius });
     const next: Item[] = [];
     let changed = false;
     for (const item of g.working) {
@@ -256,6 +259,7 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
     setLive(null);
     setWorking(null);
     setOverlay(null);
+    setReach(null);
     setTransform(null);
   };
 
@@ -364,6 +368,7 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
         const tool = useStore.getState().tool;
         if (g.changed) commit(g.working);
         setWorking(null);
+        setReach(null);
         gesture.current = tool === 'pen' || tool === 'highlighter' ? startDraw(tool, e) : startErase(e, false);
         return;
       }
@@ -551,6 +556,7 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
           ))}
         {overlay?.kind === 'shape' && <path d={overlay.d} fill="none" stroke={overlay.color} strokeWidth={overlay.width} strokeLinecap="round" strokeLinejoin="round" />}
         {overlay && overlay.kind !== 'shape' && <path d={overlay.d} className={`marquee marquee-${overlay.kind}`} />}
+        {reach && <circle className="eraser-reach" cx={reach.x} cy={reach.y} r={reach.r} />}
         {selBox && (
           <g className="sel">
             <rect x={selBox.x0 - pad} y={selBox.y0 - pad} width={selBox.x1 - selBox.x0 + pad * 2} height={selBox.y1 - selBox.y0 + pad * 2} className="sel-box" />

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { gestures, scrollBus } from '../gestures';
 import { pageSize } from '../pdf';
 import { useStore } from '../store';
@@ -7,6 +7,10 @@ import { CroppedPage, NO_CROP } from './Viewer';
 
 const GAP = 14;
 const SPEEDS = [0.2, 0.3, 0.4, 0.5, 0.6, 0.75, 1, 1.25, 1.5, 2, 2.5, 3];
+/** The column can be pinched wider than the screen, up to this many times its width. */
+const MAX_ZOOM = 3;
+/** Within this of fitting the width, a pinch settles back to fit. */
+const SNAP_ZOOM = 1.06;
 
 /**
  * All pages in one column that fills the width, scrolled with a finger, the
@@ -24,6 +28,13 @@ export function ScrollViewer({ scoreId }: { scoreId: string }) {
   const [sizes, setSizes] = useState<Record<number, { w: number; h: number }>>({});
   const [playing, setPlaying] = useState(false);
   const reported = useRef(position.page);
+  const columnRef = useRef<HTMLDivElement>(null);
+  // 1 fits the column to the width of the screen; more makes it wider, and it then scrolls sideways too.
+  const [zoom, setZoom] = useState(1);
+  const zoomRef = useRef(zoom);
+  zoomRef.current = zoom;
+  /** After a zoom: the point of the column (at the new zoom) to put under a point of the screen. */
+  const anchor = useRef<{ px: number; py: number; fx: number; fy: number } | null>(null);
   const count = score.pageCount;
   const speed = score.scrollSpeed ?? 0.5;
 
@@ -61,14 +72,14 @@ export function ScrollViewer({ scoreId }: { scoreId: string }) {
       const p = i + 1;
       const size = sizes[p] ?? fallback;
       const crop = score.pageCrops?.[p] ?? score.crop ?? NO_CROP;
-      const width = box.w - GAP * 2;
+      const width = box.w * zoom - GAP * 2;
       const scale = width / (size.w * (1 - crop.left - crop.right));
       const height = size.h * (1 - crop.top - crop.bottom) * scale;
       const entry = { page: p, size, crop, scale, top: y, width, height };
       y += height + GAP;
       return entry;
     });
-  }, [sizes, count, box.w, score.crop, score.pageCrops]);
+  }, [sizes, count, box.w, zoom, score.crop, score.pageCrops]);
   const total = layout.length ? layout[layout.length - 1].top + layout[layout.length - 1].height + GAP : 0;
   const layoutRef = useRef(layout);
   layoutRef.current = layout;
@@ -88,6 +99,115 @@ export function ScrollViewer({ scoreId }: { scoreId: string }) {
       useStore.getState().setPosition(scoreId, { page, half: false });
     }
   };
+
+  /** Zoom to `next`, keeping the point of the music at (fx, fy) on the screen where it is. */
+  const zoomTo = (next: number, fx: number, fy: number) => {
+    const el = ref.current!;
+    const from = zoomRef.current;
+    const to = next < SNAP_ZOOM ? 1 : Math.min(MAX_ZOOM, next);
+    const column = columnRef.current;
+    if (to === from) {
+      if (column) column.style.transform = '';
+      return;
+    }
+    anchor.current = { px: ((el.scrollLeft + fx) * to) / from, py: ((el.scrollTop + fy) * to) / from, fx, fy };
+    setZoom(to);
+  };
+
+  // Once the column is laid out at the new zoom, drop the stand-in scaling and put the music back under the fingers.
+  useLayoutEffect(() => {
+    const el = ref.current!;
+    if (columnRef.current) columnRef.current.style.transform = '';
+    const a = anchor.current;
+    anchor.current = null;
+    if (!a) return;
+    el.scrollLeft = a.px - a.fx;
+    el.scrollTop = a.py - a.fy;
+    setTop(el.scrollTop);
+  }, [zoom]);
+
+  // Two-finger pinch, and Ctrl + wheel (which is also a trackpad pinch). While the fingers move the
+  // column is only scaled as a picture; it is laid out and redrawn sharp once, when they lift.
+  useEffect(() => {
+    const el = ref.current!;
+    let start: { distance: number; px: number; py: number; left: number; top: number } | null = null;
+    let k = 1;
+    let fx = 0;
+    let fy = 0;
+    const read = (e: TouchEvent, left: number, top: number) => {
+      const [a, b] = [e.touches[0], e.touches[1]];
+      return { distance: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) || 1, x: (a.clientX + b.clientX) / 2 - left, y: (a.clientY + b.clientY) / 2 - top };
+    };
+    const stop = () => {
+      start = null;
+      gestures.lastPinchAt = performance.now();
+    };
+    const onStart = (e: TouchEvent) => {
+      if (e.touches.length !== 2 || useStore.getState().locked || gestures.isPalm('touch')) return;
+      const rect = el.getBoundingClientRect();
+      const g = read(e, rect.left, rect.top);
+      start = { distance: g.distance, px: el.scrollLeft + g.x, py: el.scrollTop + g.y, left: rect.left, top: rect.top };
+      k = 1;
+      fx = g.x;
+      fy = g.y;
+      gestures.pinching = true;
+      gestures.cancelDrawing();
+      press.current = null;
+      setPlaying(false);
+    };
+    const onMove = (e: TouchEvent) => {
+      if (!start || e.touches.length < 2) return;
+      // The browser has already begun scrolling with these fingers and will not hand them over.
+      if (!e.cancelable) {
+        if (columnRef.current) columnRef.current.style.transform = '';
+        return stop();
+      }
+      e.preventDefault();
+      const g = read(e, start.left, start.top);
+      const from = zoomRef.current;
+      k = Math.max(0.85, Math.min(MAX_ZOOM * 1.1, (from * g.distance) / start.distance)) / from;
+      fx = g.x;
+      fy = g.y;
+      if (columnRef.current) columnRef.current.style.transform = `translate(${el.scrollLeft + fx - start.px * k}px, ${el.scrollTop + fy - start.py * k}px) scale(${k})`;
+    };
+    const onEnd = (e: TouchEvent) => {
+      if (e.touches.length === 0) gestures.pinching = false;
+      if (!start || e.touches.length >= 2) return;
+      const from = start;
+      stop();
+      // Scroll so the stand-in picture sits where the real layout will, then lay it out.
+      const to = zoomRef.current * k < SNAP_ZOOM ? 1 : Math.min(MAX_ZOOM, zoomRef.current * k);
+      if (to === zoomRef.current) {
+        if (columnRef.current) columnRef.current.style.transform = '';
+        return;
+      }
+      anchor.current = { px: (from.px * to) / zoomRef.current, py: (from.py * to) / zoomRef.current, fx, fy };
+      setZoom(to);
+    };
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey || useStore.getState().locked) return;
+      e.preventDefault();
+      const rect = el.getBoundingClientRect();
+      const next = Math.max(1, Math.min(MAX_ZOOM, zoomRef.current * Math.exp(-e.deltaY / 240)));
+      if (next === zoomRef.current) return;
+      const x = e.clientX - rect.left;
+      const y = e.clientY - rect.top;
+      anchor.current = { px: ((el.scrollLeft + x) * next) / zoomRef.current, py: ((el.scrollTop + y) * next) / zoomRef.current, fx: x, fy: y };
+      setZoom(next);
+    };
+    el.addEventListener('touchstart', onStart, { passive: true });
+    el.addEventListener('touchmove', onMove, { passive: false });
+    el.addEventListener('touchend', onEnd);
+    el.addEventListener('touchcancel', onEnd);
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => {
+      el.removeEventListener('touchstart', onStart);
+      el.removeEventListener('touchmove', onMove);
+      el.removeEventListener('touchend', onEnd);
+      el.removeEventListener('touchcancel', onEnd);
+      el.removeEventListener('wheel', onWheel);
+    };
+  }, []);
 
   // A page chosen elsewhere (slider, bookmark, jump link, overview): scroll to it.
   useEffect(() => {
@@ -162,17 +282,20 @@ export function ScrollViewer({ scoreId }: { scoreId: string }) {
 
   // Taps: edges scroll a screen, the middle shows or hides the bars. While annotating,
   // a finger drags the column by hand (the ink layer keeps the browser from scrolling, so the pen can draw).
-  const press = useRef<{ id: number; x: number; y: number; at: number; scroll: number; moved: boolean; type: string } | null>(null);
+  const press = useRef<{ id: number; x: number; y: number; at: number; scroll: number; left: number; moved: boolean; type: string } | null>(null);
   const onPointerDown = (e: ReactPointerEvent) => {
     if (gestures.isPalm(e.pointerType)) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
-    press.current = { id: e.pointerId, x: e.clientX, y: e.clientY, at: performance.now(), scroll: ref.current!.scrollTop, moved: false, type: e.pointerType };
+    press.current = { id: e.pointerId, x: e.clientX, y: e.clientY, at: performance.now(), scroll: ref.current!.scrollTop, left: ref.current!.scrollLeft, moved: false, type: e.pointerType };
   };
   const onPointerMove = (e: ReactPointerEvent) => {
     const p = press.current;
     if (!p || p.id !== e.pointerId) return;
     if (Math.hypot(e.clientX - p.x, e.clientY - p.y) > 10) p.moved = true;
-    if (p.moved && p.type === 'touch' && useStore.getState().annotating) ref.current!.scrollTop = p.scroll - (e.clientY - p.y);
+    if (p.moved && p.type === 'touch' && useStore.getState().annotating && !gestures.pinching) {
+      ref.current!.scrollTop = p.scroll - (e.clientY - p.y);
+      ref.current!.scrollLeft = p.left - (e.clientX - p.x);
+    }
   };
   const onPointerUp = (e: ReactPointerEvent) => {
     const p = press.current;
@@ -192,8 +315,8 @@ export function ScrollViewer({ scoreId }: { scoreId: string }) {
   const visible = layout.filter((l) => l.top + l.height > top - box.h && l.top < top + box.h * 2);
 
   return (
-    <div className={`viewer scroller paper-${paper}${annotating ? ' is-annotating' : ''}`} ref={ref} onScroll={onScroll} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={() => (press.current = null)}>
-      <div className="scroll-column" style={{ height: total }}>
+    <div className={`viewer scroller paper-${paper}${annotating ? ' is-annotating' : ''}${zoom > 1 ? ' is-zoomed' : ''}`} ref={ref} onScroll={onScroll} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={() => (press.current = null)}>
+      <div className="scroll-column" ref={columnRef} style={{ height: total, width: box.w * zoom || undefined }}>
         {box.w > 0 &&
           visible.map((l) => (
             <div key={l.page} className="leaf scroll-leaf" style={{ top: l.top, left: GAP, width: l.width, height: l.height }}>
@@ -201,7 +324,14 @@ export function ScrollViewer({ scoreId }: { scoreId: string }) {
             </div>
           ))}
       </div>
-      <div className="autoscroll" role="group" aria-label="Auto-scroll" onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()}>
+      {/* Pinned to the bottom of the screen, also when the column is wider than it. */}
+      <div className="scroll-tools" style={{ width: box.w || undefined }} onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()}>
+      {zoom > 1 && (
+        <button className="zoom-reset" onClick={() => zoomTo(1, 0, box.h / 2)}>
+          Fit width
+        </button>
+      )}
+      <div className="autoscroll" role="group" aria-label="Auto-scroll">
         <button className="icon-btn" aria-label="Slower" onClick={() => setSpeed(-1)} disabled={speed <= SPEEDS[0]}>
           <Icon name="left" size={18} />
         </button>
@@ -215,6 +345,7 @@ export function ScrollViewer({ scoreId }: { scoreId: string }) {
         <button className={`icon-btn${playing ? ' is-on' : ''}`} aria-label={playing ? 'Pause auto-scroll' : 'Start auto-scroll'} aria-pressed={playing} onClick={() => setPlaying(!playing)}>
           <Icon name={playing ? 'pause' : 'play'} size={18} />
         </button>
+      </div>
       </div>
     </div>
   );

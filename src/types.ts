@@ -133,6 +133,9 @@ export interface Score {
   activeLayer?: string;
   /** Auto-scroll speed in pages a minute. */
   scrollSpeed?: number;
+  /** The metronome's tempo and beats in a bar for this score, once it has been set. */
+  tempo?: number;
+  beats?: number;
   /**
    * Stamps and text on this score are drawn at this multiple of their saved size, so they
    * can be matched to how big the printed music is. Absent means 1.
@@ -166,6 +169,8 @@ export interface Settings {
   theme: Theme;
   /** Turn page by page, or scroll through one long column. */
   layout: Layout;
+  /** Turning a page hides the bars, so the music has the whole screen while playing. */
+  autoHideBars: boolean;
 }
 
 export interface Position {

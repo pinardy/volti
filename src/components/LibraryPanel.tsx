@@ -62,13 +62,22 @@ function DetailsForm({ score, onDone }: { score: Score; onDone(): void }) {
   const removeScore = useStore((s) => s.removeScore);
   const [name, setName] = useState(score.name);
   const [composer, setComposer] = useState(score.composer ?? '');
-  const [tags, setTags] = useState((score.tags ?? []).join(', '));
+  const folders = useStore((s) => s.folders);
+  const [tags, setTags] = useState(score.tags ?? []);
+  const [newFolder, setNewFolder] = useState('');
+  // Folders to offer: every one there is, plus any just typed here.
+  const offered = [...new Set([...folders, ...tags])].sort((a, b) => a.localeCompare(b));
+  const addNew = () => {
+    const name = newFolder.trim();
+    if (name && !tags.includes(name)) setTags([...tags, name]);
+    setNewFolder('');
+  };
   return (
     <form
       className="details-form"
       onSubmit={(e) => {
         e.preventDefault();
-        updateScore(score.id, { name, composer, tags: tags.split(',') });
+        updateScore(score.id, { name, composer, tags: newFolder.trim() ? [...tags, newFolder] : tags });
         onDone();
       }}
     >
@@ -80,10 +89,29 @@ function DetailsForm({ score, onDone }: { score: Score; onDone(): void }) {
         Composer
         <input value={composer} onChange={(e) => setComposer(e.currentTarget.value)} placeholder="For example Elgar" />
       </label>
-      <label>
-        Folders
-        <input value={tags} onChange={(e) => setTags(e.currentTarget.value)} placeholder="Separate with commas, for example Grade 6, Recital" />
-      </label>
+      <div className="details-folders" role="group" aria-label="Folders">
+        <span>Folders</span>
+        <div className="chips">
+          {offered.map((f) => (
+            <button key={f} type="button" className={`chip${tags.includes(f) ? ' is-on' : ''}`} aria-pressed={tags.includes(f)} onClick={() => setTags(tags.includes(f) ? tags.filter((t) => t !== f) : [...tags, f])}>
+              {f}
+            </button>
+          ))}
+          <input
+            className="chip-input"
+            value={newFolder}
+            onChange={(e) => setNewFolder(e.currentTarget.value)}
+            onKeyDown={(e) => {
+              if (e.key !== 'Enter' || !newFolder.trim()) return;
+              e.preventDefault();
+              addNew();
+            }}
+            onBlur={addNew}
+            placeholder="New folder"
+            aria-label="Add to a new folder"
+          />
+        </div>
+      </div>
       <p className="details-info">
         {score.pageCount} {score.pageCount === 1 ? 'page' : 'pages'}, {megabytes(score.bytes)}
       </p>
@@ -174,7 +202,7 @@ const countOf = (n: number) => `${n} ${n === 1 ? 'score' : 'scores'}`;
  */
 function FolderView({ name, query, sort, search, startChoosing, onRename, onClose }: { name: string; query: string; sort: Sort; search: React.ReactNode; startChoosing: boolean; onRename(name: string): void; onClose(): void }) {
   const scores = useStore((s) => s.scores);
-  const { updateScore, showToast } = useStore.getState();
+  const { updateScore, showToast, renameFolder, deleteFolder } = useStore.getState();
   const [choosing, setChoosing] = useState(startChoosing);
   const [renaming, setRenaming] = useState(false);
   const all = Object.values(scores);
@@ -186,14 +214,13 @@ function FolderView({ name, query, sort, search, startChoosing, onRename, onClos
     const next = to.trim();
     setRenaming(false);
     if (!next || next === name) return;
-    // Renaming onto another folder's name puts the two together.
-    for (const score of inside) updateScore(score.id, { tags: (score.tags ?? []).map((t) => (t === name ? next : t)) });
+    renameFolder(name, next);
     onRename(next);
   };
 
   const remove = () => {
-    for (const score of inside) put(score, false);
-    showToast(`Folder “${name}” deleted. Its scores are still in the library.`);
+    deleteFolder(name);
+    showToast(inside.length ? `Folder “${name}” deleted. Its scores are still in the library.` : `Folder “${name}” deleted.`);
     onClose();
   };
 
@@ -272,12 +299,13 @@ function Scores({ onBackUp }: { onBackUp(): void }) {
   const [folder, setFolder] = useState<{ name: string; fresh: boolean } | null>(null);
   const [naming, setNaming] = useState(false);
   const [newName, setNewName] = useState('');
+  const allFolders = useStore((s) => s.folders);
 
   const all = Object.values(scores);
   if (!all.length) {
     return <p className="empty">No scores yet. Add PDF files or scan paper music, and they are kept on this device so they open without a connection.</p>;
   }
-  const counts = new Map<string, number>();
+  const counts = new Map<string, number>(allFolders.map((f) => [f, 0]));
   for (const s of all) for (const t of s.tags ?? []) counts.set(t, (counts.get(t) ?? 0) + 1);
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const folders = [...counts.keys()].filter((f) => words.every((w) => f.toLowerCase().includes(w))).sort((a, b) => a.localeCompare(b));
@@ -290,6 +318,7 @@ function Scores({ onBackUp }: { onBackUp(): void }) {
     setNewName('');
     setQuery('');
     setFolder({ name, fresh: !counts.has(name) });
+    useStore.getState().createFolder(name);
   };
 
   const search = (
@@ -397,6 +426,7 @@ function SetlistCard({ setlist }: { setlist: Setlist }) {
   const last = setlist.scoreIds.length - 1;
   const [open, setOpen] = useState(setlist.scoreIds.length === 0);
   const [renaming, setRenaming] = useState(false);
+  const [choosing, setChoosing] = useState(false);
   const available = Object.values(scores).sort((a, b) => a.name.localeCompare(b.name));
 
   return (
@@ -462,26 +492,36 @@ function SetlistCard({ setlist }: { setlist: Setlist }) {
             ))}
           </ol>
           <div className="setlist-tools">
-            <select
-              aria-label={`Add a score to ${setlist.name}`}
-              value=""
-              disabled={!available.length}
-              onChange={(e) => {
-                if (e.currentTarget.value) addToSetlist(setlist.id, e.currentTarget.value);
-              }}
-            >
-              <option value="">{available.length ? 'Add a score…' : 'Add PDFs to the library first'}</option>
-              {available.map((score) => (
-                <option key={score.id} value={score.id}>
-                  {score.name}
-                </option>
-              ))}
-            </select>
+            <button className={`btn${choosing ? ' btn-primary' : ''}`} aria-pressed={choosing} disabled={!available.length} onClick={() => setChoosing(!choosing)}>
+              <Icon name={choosing ? 'check' : 'plus'} size={18} />
+              {choosing ? 'Done' : available.length ? 'Add or remove scores' : 'Add PDFs to the library first'}
+            </button>
             <button className="icon-btn" aria-label={`Rename ${setlist.name}`} onClick={() => setRenaming(true)}>
               <Icon name="rename" size={20} />
             </button>
             <DeleteButton label={`Delete ${setlist.name}`} onDelete={() => removeSetlist(setlist.id)} />
           </div>
+          {choosing && (
+            <>
+              <p className="folder-hint">Tap scores to add them to the end of this setlist or take them out.</p>
+              <ul className="rows folder-picks">
+                {available.map((score) => {
+                  const at = setlist.scoreIds.indexOf(score.id);
+                  return (
+                    <li key={score.id} className="row">
+                      <button className="row-main folder-pick" role="checkbox" aria-checked={at >= 0} onClick={() => (at >= 0 ? removeFromSetlist(setlist.id, at) : addToSetlist(setlist.id, score.id))}>
+                        <span className={`folder-check${at >= 0 ? ' is-on' : ''}`}>{at >= 0 && <Icon name="check" size={16} />}</span>
+                        <span className="row-text">
+                          <span className="row-title">{score.name}</span>
+                          {score.composer && <span className="row-sub">{score.composer}</span>}
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </>
+          )}
         </div>
       )}
     </li>

@@ -410,14 +410,14 @@ button:disabled {
 
 /* One button shows the tool's current size; tapping it, or the tool again, opens the sizes. */
 .annotate .size-btn span {
-  background: var(--text);
+  background: var(--dot, var(--text));
 }
 
 .size-picker {
   position: fixed;
   z-index: 22;
   display: flex;
-  gap: 2px;
+  flex-direction: column;
   padding: 6px;
   border: 1px solid var(--line);
   border-radius: 14px;
@@ -425,6 +425,29 @@ button:disabled {
   box-shadow: 0 14px 40px rgba(0, 0, 0, 0.55);
   animation: pop-in 0.16s cubic-bezier(0.2, 0.8, 0.3, 1);
   transform-origin: var(--arrow, 50%) top;
+}
+
+.size-picker-sizes {
+  display: flex;
+  gap: 2px;
+}
+
+.size-picker-colours {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 6px 6px;
+}
+
+/* Too narrow for everything on one row: the colours move into the picker, and the layer button keeps only its icon. */
+@media (max-width: 1199px) {
+  .annotate .group-colours,
+  .annotate .layer-btn span {
+    display: none;
+  }
+  .size-picker-colours {
+    display: flex;
+  }
 }
 
 /* A small point towards the button it opened from. */
@@ -959,6 +982,10 @@ button:disabled {
   margin-top: 6px;
 }
 
+.setlist-tools > .btn:first-child {
+  margin-right: auto;
+}
+
 .setlist-tools select {
   flex: 1;
   min-width: 0;
@@ -1082,6 +1109,34 @@ select {
 }
 
 /* ---- Metronome and tuner ---- */
+.tools-card[hidden] {
+  display: none;
+}
+
+/* The metronome or drone is still sounding behind the closed card. */
+.tools-btn.is-busy {
+  position: relative;
+  color: var(--blue);
+}
+
+.tools-btn.is-busy::after {
+  content: '';
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--blue);
+  animation: busy-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes busy-pulse {
+  50% {
+    opacity: 0.3;
+  }
+}
+
 .tools-card {
   position: fixed;
   bottom: calc(62px + env(safe-area-inset-bottom));
@@ -1269,6 +1324,15 @@ select {
   stroke-width: 1.2;
   stroke-dasharray: 4 3;
   vector-effect: non-scaling-stroke;
+}
+
+/* The eraser's reach while it is rubbing out. */
+.eraser-reach {
+  fill: rgba(128, 128, 128, 0.16);
+  stroke: rgba(60, 60, 60, 0.75);
+  stroke-width: 1.2;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
 }
 
 .marquee-snip {
@@ -1976,15 +2040,53 @@ select {
   position: absolute;
 }
 
-.autoscroll {
+/* Pinched wider than the screen, the column also scrolls sideways. */
+.scroller.is-zoomed {
+  overflow-x: auto;
+  touch-action: pan-x pan-y;
+}
+
+.scroller.is-zoomed .ink-main {
+  touch-action: pan-x pan-y;
+}
+
+.scroller.is-zoomed.is-annotating .ink-main {
+  touch-action: none;
+}
+
+.scroll-column {
+  transform-origin: 0 0;
+}
+
+/* The controls stay at the bottom right of the screen however the column is scrolled. */
+.scroll-tools {
   position: sticky;
   bottom: 12px;
+  left: 0;
   z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  box-sizing: border-box;
+  margin: -64px 0 12px;
+  padding: 0 12px;
+  pointer-events: none;
+}
+
+.scroll-tools > * {
+  pointer-events: auto;
+}
+
+.scroll-tools .zoom-reset {
+  position: static;
+}
+
+.autoscroll {
   display: flex;
   align-items: center;
   gap: 2px;
   width: fit-content;
-  margin: -64px 12px 12px auto;
   padding: 4px;
   border: 1px solid var(--line);
   border-radius: 14px;
@@ -2007,7 +2109,7 @@ select {
 }
 
 .is-locked .autoscroll {
-  margin-right: 72px;
+  margin-right: 60px;
 }
 
 [hidden] {
@@ -2324,6 +2426,27 @@ select {
 }
 
 /* ---- Folders in the library ---- */
+.details-folders {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.details-folders .chips {
+  align-items: center;
+  margin: 0;
+}
+
+.details-folders .chip-input {
+  width: 130px;
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 17px;
+  color: var(--text);
+}
+
 .library-heading {
   margin: 6px 2px 8px;
   color: var(--muted);

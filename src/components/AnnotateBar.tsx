@@ -145,6 +145,7 @@ function SizePicker({ tool, anchor, onClose }: { tool: SizedTool; anchor: HTMLEl
   const size = useStore((s) => s.sizes[tool]);
   // Black ink would vanish on the dark popover, so it previews in the text colour.
   const color = useStore((s) => (tool === 'highlighter' ? s.highlightColor : tool === 'eraser' || s.inkColor === INK_COLORS[0] ? 'currentColor' : s.inkColor));
+  const chosen = useStore((s) => (tool === 'highlighter' ? s.highlightColor : s.inkColor));
   const ref = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState<{ left: number; top: number; arrow: number } | null>(null);
 
@@ -206,6 +207,15 @@ function SizePicker({ tool, anchor, onClose }: { tool: SizedTool; anchor: HTMLEl
       aria-label={`${TOOL_NAMES[tool]} size`}
       style={at ? { left: at.left, top: at.top, '--arrow': `${at.arrow}px` } as React.CSSProperties : { visibility: 'hidden' }}
     >
+      {/* On a narrow screen the colours live here, so the toolbar fits on one row. */}
+      {tool !== 'eraser' && (
+        <div className="size-picker-colours" role="radiogroup" aria-label="Colour">
+          {(tool === 'highlighter' ? HIGHLIGHT_COLORS : INK_COLORS).map((c) => (
+            <button key={c} className={`swatch${chosen === c ? ' is-on' : ''}`} role="radio" aria-checked={chosen === c} aria-label={COLOR_NAMES[c] ?? 'Colour'} style={{ '--swatch': c } as React.CSSProperties} onClick={() => useStore.getState().setColor(c)} />
+          ))}
+        </div>
+      )}
+      <div className="size-picker-sizes">
       {SIZE_NAMES.map((name, n) => (
         <button
           key={n}
@@ -221,6 +231,7 @@ function SizePicker({ tool, anchor, onClose }: { tool: SizedTool; anchor: HTMLEl
           <SizePreview tool={tool} n={n} color={color} />
         </button>
       ))}
+      </div>
     </div>
   );
 }
@@ -281,7 +292,7 @@ export function AnnotateBar() {
           ))}
         </div>
         {showStyle && (
-          <div className="group" role="radiogroup" aria-label="Colour">
+          <div className="group group-colours" role="radiogroup" aria-label="Colour">
             {colors.map((c) => (
               <button key={c} className={`swatch${current === c ? ' is-on' : ''}`} role="radio" aria-checked={current === c} aria-label={COLOR_NAMES[c] ?? 'Colour'} style={{ '--swatch': c } as React.CSSProperties} onClick={() => setColor(c)} />
             ))}
@@ -291,12 +302,12 @@ export function AnnotateBar() {
           <div className="group">
             <button
               className={`size-btn${picker ? ' is-on' : ''}`}
-              aria-label={`Size: ${SIZE_NAMES[size]}`}
+              aria-label={`Size and colour. Size: ${SIZE_NAMES[size]}`}
               aria-expanded={picker !== null}
               data-tip={`Size: ${SIZE_NAMES[size]}`}
               onClick={(e) => togglePicker(e.currentTarget)}
             >
-              <span style={{ width: 4 + size * 4, height: 4 + size * 4 }} />
+              <span style={{ width: 4 + size * 4, height: 4 + size * 4, ...(showStyle ? { '--dot': current === INK_COLORS[0] ? 'var(--text)' : current } : {}) } as React.CSSProperties} />
             </button>
           </div>
         )}

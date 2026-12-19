@@ -304,6 +304,7 @@ export default function App() {
   const barsVisible = useStore((s) => s.barsVisible);
   const toolsOpen = useStore((s) => s.toolsOpen);
   const tools = usePresence(toolsOpen);
+  const toolsBusy = useStore((s) => s.toolsBusy);
   useTheme();
   const pendingLink = useStore((s) => s.pendingLink);
   const locked = useStore((s) => s.locked);
@@ -458,7 +459,7 @@ export default function App() {
           <OverviewPanel />
           <CropPanel />
           <LayersPanel />
-          {tools.mounted && <ToolsCard closing={tools.closing} />}
+          {(tools.mounted || toolsBusy) && <ToolsCard closing={tools.closing} open={tools.mounted} />}
         </>
       )}
       <ScanPanel />

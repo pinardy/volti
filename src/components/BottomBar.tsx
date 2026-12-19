@@ -78,7 +78,7 @@ export function BottomBar() {
 
   return (
     <footer className="bottombar">
-      <button className="icon-btn" aria-label="Previous page" onClick={() => turn(-1)}>
+      <button className="icon-btn" aria-label="Previous page" onClick={() => turn(-1, true)}>
         <Icon name="left" />
       </button>
       <div className="page-scrub">
@@ -110,7 +110,7 @@ export function BottomBar() {
         <Icon name="grid" size={16} />
         {label} <span>of {count}</span>
       </button>
-      <button className="icon-btn" aria-label="Next page" onClick={() => turn(1)}>
+      <button className="icon-btn" aria-label="Next page" onClick={() => turn(1, true)}>
         <Icon name="right" />
       </button>
     </footer>
