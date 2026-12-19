@@ -12,7 +12,8 @@ const NO_LINKS: JumpLink[] = [];
 
 type Gesture =
   | { kind: 'draw'; pointerId: number; points: number[]; pressure: number[] | null }
-  | { kind: 'erase'; pointerId: number; part: boolean; working: Item[]; changed: boolean }
+  /** byButton: started by holding the stylus side button, so letting go of it goes back to drawing. */
+  | { kind: 'erase'; pointerId: number; part: boolean; working: Item[]; changed: boolean; byButton: boolean }
   | { kind: 'shape'; pointerId: number; x0: number; y0: number; points: number[] }
   | { kind: 'lasso'; pointerId: number; points: number[] }
   | { kind: 'snip'; pointerId: number; x0: number; y0: number; x1: number; y1: number }
@@ -112,7 +113,47 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
   const commit = (visible: Item[]) => {
     const shownIds = new Set(itemsRef.current.map((i) => i.id));
     const kept = allRef.current.filter((i) => !shownIds.has(i.id));
-    useStore.getState().commitItems(scoreId, page, [...kept, ...visible]);
+    const all = [...kept, ...visible];
+    useStore.getState().commitItems(scoreId, page, all);
+    // Keep the refs current before the next render: the side button can switch tools within one stroke.
+    itemsRef.current = visible;
+    allRef.current = all;
+  };
+
+  /** Show the eraser as active in the toolbar while the stylus side button is held. */
+  const syncPenErasing = (held: boolean) => {
+    if (useStore.getState().penErasing !== held) useStore.setState({ penErasing: held });
+  };
+
+  const startDraw = (tool: 'pen' | 'highlighter', e: { pointerId: number; pointerType: string; pressure: number; clientX: number; clientY: number }): Gesture => {
+    const s = useStore.getState();
+    const p = toPage(e);
+    const highlighter = tool === 'highlighter';
+    const pressured = !highlighter && e.pointerType === 'pen';
+    setLive({
+      tool,
+      color: highlighter ? s.highlightColor : s.inkColor,
+      width: (highlighter ? HIGHLIGHT_WIDTHS : PEN_WIDTHS)[s.size],
+      filled: pressured,
+      d: '',
+    });
+    return { kind: 'draw', pointerId: e.pointerId, points: [p.x, p.y], pressure: pressured ? [Math.max(0.05, e.pressure || 0.5)] : null };
+  };
+
+  const startErase = (e: { pointerId: number; clientX: number; clientY: number }, byButton: boolean): Gesture => {
+    const g: Gesture = { kind: 'erase', pointerId: e.pointerId, part: useStore.getState().eraserMode === 'part', working: itemsRef.current, changed: false, byButton };
+    eraseAt(g, e);
+    return g;
+  };
+
+  /** Save a finished pen or highlighter stroke. */
+  const finishDraw = (g: Extract<Gesture, { kind: 'draw' }>) => {
+    if (!live) return;
+    const round = (n: number) => Math.round(n * 100) / 100;
+    const stroke: StrokeItem = tag({ id: uid(), type: 'stroke', tool: live.tool, color: live.color, width: live.width, points: g.points.map(round) });
+    // Keep pressure only when it actually varied (some styluses report a constant value).
+    if (g.pressure && Math.max(...g.pressure) - Math.min(...g.pressure) > 0.04) stroke.pressure = g.pressure.map(round);
+    commit([...itemsRef.current, stroke]);
   };
 
   /** Put a new marking on the active layer, showing that layer if it was hidden. */
@@ -258,22 +299,14 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
     }
     const p = toPage(e);
     let started: Gesture | null = null;
-    const tool = penEraserButton(e) ? 'eraser' : s.tool;
+    const byButton = penEraserButton(e);
+    if (e.pointerType === 'pen') syncPenErasing(byButton);
+    const tool = byButton ? 'eraser' : s.tool;
 
     if (tool === 'pen' || tool === 'highlighter') {
-      const highlighter = tool === 'highlighter';
-      const pressured = !highlighter && e.pointerType === 'pen';
-      started = { kind: 'draw', pointerId: e.pointerId, points: [p.x, p.y], pressure: pressured ? [Math.max(0.05, e.pressure || 0.5)] : null };
-      setLive({
-        tool,
-        color: highlighter ? s.highlightColor : s.inkColor,
-        width: (highlighter ? HIGHLIGHT_WIDTHS : PEN_WIDTHS)[s.size],
-        filled: pressured,
-        d: '',
-      });
+      started = startDraw(tool, e);
     } else if (tool === 'eraser') {
-      started = { kind: 'erase', pointerId: e.pointerId, part: s.eraserMode === 'part', working: itemsRef.current, changed: false };
-      eraseAt(started, e);
+      started = startErase(e, byButton);
     } else if (tool === 'shape') {
       started = { kind: 'shape', pointerId: e.pointerId, x0: p.x, y0: p.y, points: [] };
     } else if (tool === 'snip') {
@@ -309,10 +342,29 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
   };
 
   const onPointerMove = (e: ReactPointerEvent<SVGSVGElement>) => {
+    // Also while the pen hovers, so the toolbar shows the eraser as soon as the button is pressed.
+    if (e.pointerType === 'pen' && annotating) syncPenErasing(penEraserButton(e));
     const g = gesture.current;
     if (!g || g.pointerId !== e.pointerId) return;
     e.stopPropagation();
-    if (e.pointerType === 'pen') gestures.lastPenAt = performance.now();
+    if (e.pointerType === 'pen') {
+      gestures.lastPenAt = performance.now();
+      // Pressing or letting go of the side button mid-stroke switches between drawing and erasing.
+      const held = penEraserButton(e);
+      if (g.kind === 'draw' && held) {
+        finishDraw(g);
+        setLive(null);
+        gesture.current = startErase(e, true);
+        return;
+      }
+      if (g.kind === 'erase' && g.byButton && !held) {
+        const tool = useStore.getState().tool;
+        if (g.changed) commit(g.working);
+        setWorking(null);
+        gesture.current = tool === 'pen' || tool === 'highlighter' ? startDraw(tool, e) : startErase(e, false);
+        return;
+      }
+    }
     if (g.kind === 'draw') {
       const events = e.nativeEvent.getCoalescedEvents?.() ?? [];
       for (const ev of events.length ? events : [e.nativeEvent]) {
@@ -405,11 +457,8 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
       return;
     }
 
-    if (g.kind === 'draw' && live) {
-      const stroke: StrokeItem = tag({ id: uid(), type: 'stroke', tool: live.tool, color: live.color, width: live.width, points: g.points.map(round) });
-      // Keep pressure only when it actually varied (some styluses report a constant value).
-      if (g.pressure && Math.max(...g.pressure) - Math.min(...g.pressure) > 0.04) stroke.pressure = g.pressure.map(round);
-      commit([...current, stroke]);
+    if (g.kind === 'draw') {
+      finishDraw(g);
     } else if (g.kind === 'erase') {
       if (g.changed) commit(g.working);
     } else if (g.kind === 'shape') {
@@ -432,6 +481,7 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
   };
 
   const onPointerCancel = (e: ReactPointerEvent<SVGSVGElement>) => {
+    if (e.pointerType === 'pen') syncPenErasing(false);
     press.current = null;
     if (blockedTouch.current === e.pointerId) blockedTouch.current = null;
     if (gesture.current?.pointerId !== e.pointerId) return;
@@ -484,6 +534,9 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerCancel}
+        onPointerLeave={(e) => {
+          if (e.pointerType === 'pen' && !gesture.current) syncPenErasing(false);
+        }}
         onContextMenu={(e) => e.preventDefault()}
       >
         {shown.map((item) => (isHighlight(item) ? null : <ItemView key={item.id} item={item} />))}

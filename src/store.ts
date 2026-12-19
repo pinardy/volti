@@ -116,6 +116,8 @@ interface State {
   gestureHintSeen: boolean;
   shapeKind: ShapeKind;
   eraserMode: EraserMode;
+  /** The stylus side button is held, so the pen erases until it is let go. */
+  penErasing: boolean;
   selection: Selection | null;
   /** Copied markings (and snipped page pieces), in the coordinates of the page they came from. */
   clipboard: Item[] | null;
@@ -262,6 +264,7 @@ export const useStore = create<State>((set, get) => {
     gestureHintSeen: false,
     shapeKind: 'line',
     eraserMode: 'whole',
+    penErasing: false,
     selection: null,
     clipboard: null,
     clipboardFrom: null,
