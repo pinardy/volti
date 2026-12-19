@@ -466,6 +466,18 @@ button:disabled {
   touch-action: none;
 }
 
+.viewer-cover {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  pointer-events: none;
+}
+
+.viewer-cover:empty {
+  display: none;
+}
+
 .viewer-message {
   position: absolute;
   inset: 40% 24px auto;

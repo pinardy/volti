@@ -82,7 +82,7 @@ export function scaleItem(item: Item, k: number, ox: number, oy: number): Item {
   return { ...item, x: sx(item.x), y: sy(item.y), size: item.size * k };
 }
 
-interface State {
+export interface State {
   ready: boolean;
   scores: Record<string, Score>;
   setlists: Setlist[];
