@@ -81,8 +81,8 @@ function DetailsForm({ score, onDone }: { score: Score; onDone(): void }) {
         <input value={composer} onChange={(e) => setComposer(e.currentTarget.value)} placeholder="For example Elgar" />
       </label>
       <label>
-        Tags
-        <input value={tags} onChange={(e) => setTags(e.currentTarget.value)} placeholder="Separate with commas, for example Grade 6, recital" />
+        Folders
+        <input value={tags} onChange={(e) => setTags(e.currentTarget.value)} placeholder="Separate with commas, for example Grade 6, Recital" />
       </label>
       <p className="details-info">
         {score.pageCount} {score.pageCount === 1 ? 'page' : 'pages'}, {megabytes(score.bytes)}
@@ -131,24 +131,126 @@ function ago(time: number) {
   return `${Math.floor(days / 30)} months ago`;
 }
 
-function Scores({ onBackUp }: { onBackUp(): void }) {
-  const backup = useBackupState();
-  const scores = useStore((s) => s.scores);
+/** The covers of some scores, each opening its score, with its details form in place when editing. */
+function CoverGrid({ list }: { list: Score[] }) {
   const tabs = useStore((s) => s.tabs);
   const { openScore } = useStore.getState();
   const [editing, setEditing] = useState<string | null>(null);
-  const [query, setQuery] = useState('');
-  const [sort, setSort] = useState<Sort>('name');
-  const [tag, setTag] = useState<string | null>(null);
+  return (
+    <ul className="covers">
+      {list.map((score) =>
+        editing === score.id ? (
+          <li key={score.id} className="cover-card is-editing">
+            <DetailsForm score={score} onDone={() => setEditing(null)} />
+          </li>
+        ) : (
+          <li key={score.id} className="cover-card">
+            <button className="cover-main" onClick={() => openScore(score.id)} aria-label={`Open ${score.name}${tabs.includes(score.id) ? ', already open' : ''}`}>
+              <Cover score={score} />
+              {tabs.includes(score.id) && <span className="cover-badge">Open</span>}
+            </button>
+            <div className="cover-meta">
+              <div className="cover-text">
+                <span className="cover-title">{score.name}</span>
+                <span className="cover-sub">{score.composer || `${score.pageCount} ${score.pageCount === 1 ? 'page' : 'pages'}`}</span>
+              </div>
+              <button className="icon-btn" aria-label={`Details of ${score.name}`} onClick={() => setEditing(score.id)}>
+                <Icon name="more" size={20} />
+              </button>
+            </div>
+          </li>
+        ),
+      )}
+    </ul>
+  );
+}
 
+const countOf = (n: number) => `${n} ${n === 1 ? 'score' : 'scores'}`;
+
+/**
+ * One folder, opened: its scores, and the ways to fill, rename or delete it.
+ * A folder is a name shared by the scores in it (stored as the score's tags),
+ * so a score can be in more than one, and deleting a folder keeps its scores.
+ */
+function FolderView({ name, query, sort, search, startChoosing, onRename, onClose }: { name: string; query: string; sort: Sort; search: React.ReactNode; startChoosing: boolean; onRename(name: string): void; onClose(): void }) {
+  const scores = useStore((s) => s.scores);
+  const { updateScore, showToast } = useStore.getState();
+  const [choosing, setChoosing] = useState(startChoosing);
+  const [renaming, setRenaming] = useState(false);
   const all = Object.values(scores);
-  if (!all.length) {
-    return <p className="empty">No scores yet. Add PDF files or scan paper music, and they are kept on this device so they open without a connection.</p>;
-  }
-  const allTags = [...new Set(all.flatMap((s) => s.tags ?? []))].sort((a, b) => a.localeCompare(b));
+  const inside = all.filter((s) => s.tags?.includes(name));
+
+  const put = (score: Score, on: boolean) => updateScore(score.id, { tags: on ? [...(score.tags ?? []), name] : (score.tags ?? []).filter((t) => t !== name) });
+
+  const rename = (to: string) => {
+    const next = to.trim();
+    setRenaming(false);
+    if (!next || next === name) return;
+    // Renaming onto another folder's name puts the two together.
+    for (const score of inside) updateScore(score.id, { tags: (score.tags ?? []).map((t) => (t === name ? next : t)) });
+    onRename(next);
+  };
+
+  const remove = () => {
+    for (const score of inside) put(score, false);
+    showToast(`Folder “${name}” deleted. Its scores are still in the library.`);
+    onClose();
+  };
+
+  return (
+    <>
+      {renaming ? (
+        <RenameForm value={name} label={`New name for the folder ${name}`} onSave={rename} onCancel={() => setRenaming(false)} />
+      ) : (
+        <div className="folder-head">
+          <button className="icon-btn" aria-label="Back to all scores" data-tip="All scores" onClick={onClose}>
+            <Icon name="left" />
+          </button>
+          <div className="folder-head-text">
+            <h3>{name}</h3>
+            <span>{countOf(inside.length)}</span>
+          </div>
+          <button className="icon-btn" aria-label={`Rename the folder ${name}`} data-tip="Rename" onClick={() => setRenaming(true)}>
+            <Icon name="rename" size={20} />
+          </button>
+          <DeleteButton label={`Delete the folder ${name}. Its scores stay in the library.`} onDelete={remove} />
+        </div>
+      )}
+      {search}
+      <button className={`btn folder-choose${choosing ? ' btn-primary' : ''}`} aria-pressed={choosing} onClick={() => setChoosing(!choosing)}>
+        <Icon name={choosing ? 'check' : 'plus'} size={18} />
+        {choosing ? 'Done' : 'Add or remove scores'}
+      </button>
+      {choosing && <p className="folder-hint">Tap scores to put them in this folder or take them out.</p>}
+      {choosing ? (
+        <ul className="rows folder-picks">
+          {filterScores(all, query, 'name').map((score) => {
+            const on = !!score.tags?.includes(name);
+            return (
+              <li key={score.id} className="row">
+                <button className="row-main folder-pick" role="checkbox" aria-checked={on} onClick={() => put(score, !on)}>
+                  <span className={`folder-check${on ? ' is-on' : ''}`}>{on && <Icon name="check" size={16} />}</span>
+                  <span className="row-text">
+                    <span className="row-title">{score.name}</span>
+                    {score.composer && <span className="row-sub">{score.composer}</span>}
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      ) : inside.length ? (
+        <CoverGrid list={filterScores(inside, query, sort)} />
+      ) : (
+        <p className="empty">This folder is empty. Choose Add or remove scores to put some in it. A score can be in more than one folder.</p>
+      )}
+    </>
+  );
+}
+
+function filterScores(list: Score[], query: string, sort: Sort) {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  const list = all
-    .filter((s) => !tag || s.tags?.includes(tag))
+  return list
     .filter((s) => {
       const hay = [s.name, s.composer ?? '', ...(s.tags ?? [])].join(' ').toLowerCase();
       return words.every((w) => hay.includes(w));
@@ -159,30 +261,55 @@ function Scores({ onBackUp }: { onBackUp(): void }) {
       if (sort === 'added') return b.addedAt - a.addedAt;
       return a.name.localeCompare(b.name);
     });
+}
+
+function Scores({ onBackUp }: { onBackUp(): void }) {
+  const backup = useBackupState();
+  const scores = useStore((s) => s.scores);
+  const [query, setQuery] = useState('');
+  const [sort, setSort] = useState<Sort>('name');
+  // The open folder, and whether it was just made (so it opens ready to fill).
+  const [folder, setFolder] = useState<{ name: string; fresh: boolean } | null>(null);
+  const [naming, setNaming] = useState(false);
+  const [newName, setNewName] = useState('');
+
+  const all = Object.values(scores);
+  if (!all.length) {
+    return <p className="empty">No scores yet. Add PDF files or scan paper music, and they are kept on this device so they open without a connection.</p>;
+  }
+  const counts = new Map<string, number>();
+  for (const s of all) for (const t of s.tags ?? []) counts.set(t, (counts.get(t) ?? 0) + 1);
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const folders = [...counts.keys()].filter((f) => words.every((w) => f.toLowerCase().includes(w))).sort((a, b) => a.localeCompare(b));
+  const list = filterScores(all, query, sort);
+
+  const create = () => {
+    const name = newName.trim();
+    if (!name) return;
+    setNaming(false);
+    setNewName('');
+    setQuery('');
+    setFolder({ name, fresh: !counts.has(name) });
+  };
+
+  const search = (
+    <div className="search-row">
+      <label className="search">
+        <Icon name="search" size={18} />
+        <input type="search" value={query} onChange={(e) => setQuery(e.currentTarget.value)} placeholder={folder ? `Search ${folder.name}` : 'Search titles, composers, folders'} aria-label="Search scores" />
+      </label>
+      <select value={sort} onChange={(e) => setSort(e.currentTarget.value as Sort)} aria-label="Sort scores">
+        <option value="name">Title</option>
+        <option value="composer">Composer</option>
+        <option value="opened">Recently opened</option>
+        <option value="added">Recently added</option>
+      </select>
+    </div>
+  );
 
   return (
     <>
-      <div className="search-row">
-        <label className="search">
-          <Icon name="search" size={18} />
-          <input type="search" value={query} onChange={(e) => setQuery(e.currentTarget.value)} placeholder="Search titles, composers, tags" aria-label="Search scores" />
-        </label>
-        <select value={sort} onChange={(e) => setSort(e.currentTarget.value as Sort)} aria-label="Sort scores">
-          <option value="name">Title</option>
-          <option value="composer">Composer</option>
-          <option value="opened">Recently opened</option>
-          <option value="added">Recently added</option>
-        </select>
-      </div>
-      {allTags.length > 0 && (
-        <div className="chips" role="group" aria-label="Filter by tag">
-          {allTags.map((t) => (
-            <button key={t} className={`chip${tag === t ? ' is-on' : ''}`} aria-pressed={tag === t} onClick={() => setTag(tag === t ? null : t)}>
-              {t}
-            </button>
-          ))}
-        </div>
-      )}
+      {!folder && search}
       {backup.nudge && (
         <div className="notice" role="status">
           <p>
@@ -196,32 +323,70 @@ function Scores({ onBackUp }: { onBackUp(): void }) {
           </button>
         </div>
       )}
-      {!list.length && <p className="empty">No scores match. Try fewer words, or clear the tag filter.</p>}
-      <ul className="covers">
-        {list.map((score) =>
-          editing === score.id ? (
-            <li key={score.id} className="cover-card is-editing">
-              <DetailsForm score={score} onDone={() => setEditing(null)} />
-            </li>
-          ) : (
-            <li key={score.id} className="cover-card">
-              <button className="cover-main" onClick={() => openScore(score.id)} aria-label={`Open ${score.name}${tabs.includes(score.id) ? ', already open' : ''}`}>
-                <Cover score={score} />
-                {tabs.includes(score.id) && <span className="cover-badge">Open</span>}
-              </button>
-              <div className="cover-meta">
-                <div className="cover-text">
-                  <span className="cover-title">{score.name}</span>
-                  <span className="cover-sub">{score.composer || `${score.pageCount} ${score.pageCount === 1 ? 'page' : 'pages'}`}</span>
-                </div>
-                <button className="icon-btn" aria-label={`Details of ${score.name}`} onClick={() => setEditing(score.id)}>
-                  <Icon name="more" size={20} />
-                </button>
-              </div>
-            </li>
-          ),
-        )}
-      </ul>
+      {folder ? (
+        <FolderView
+          key={folder.name}
+          name={folder.name}
+          query={query}
+          sort={sort}
+          search={search}
+          startChoosing={folder.fresh}
+          onRename={(name) => setFolder({ name, fresh: false })}
+          onClose={() => {
+            setFolder(null);
+            setQuery('');
+          }}
+        />
+      ) : (
+        <>
+          {(folders.length > 0 || !words.length) && (
+            <section aria-label="Folders">
+              <h3 className="library-heading">Folders</h3>
+              <ul className="folders">
+                {folders.map((f) => (
+                  <li key={f}>
+                    <button className="folder-tile" onClick={() => setFolder({ name: f, fresh: false })} aria-label={`${f}, ${countOf(counts.get(f)!)}`}>
+                      <Icon name="folder" />
+                      <span className="folder-text">
+                        <span className="folder-name">{f}</span>
+                        <span className="folder-count">{countOf(counts.get(f)!)}</span>
+                      </span>
+                    </button>
+                  </li>
+                ))}
+                {!words.length && (
+                  <li className={naming ? 'folders-wide' : undefined}>
+                    {naming ? (
+                      <form
+                        className="inline-form"
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          create();
+                        }}
+                      >
+                        <input autoFocus value={newName} onChange={(e) => setNewName(e.currentTarget.value)} onKeyDown={(e) => e.key === 'Escape' && setNaming(false)} placeholder="Name, for example Grade 6" aria-label="New folder name" />
+                        <button className="btn btn-primary" type="submit" disabled={!newName.trim()}>
+                          Create
+                        </button>
+                        <button className="btn" type="button" onClick={() => setNaming(false)}>
+                          Cancel
+                        </button>
+                      </form>
+                    ) : (
+                      <button className="folder-tile folder-new" onClick={() => setNaming(true)}>
+                        <Icon name="plus" />
+                        <span className="folder-name">New folder</span>
+                      </button>
+                    )}
+                  </li>
+                )}
+              </ul>
+            </section>
+          )}
+          <h3 className="library-heading">All scores</h3>
+          {list.length ? <CoverGrid list={list} /> : <p className="empty">No scores match. Try fewer words.</p>}
+        </>
+      )}
     </>
   );
 }

@@ -48,6 +48,7 @@ const PATHS = {
   contents: 'M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01',
   pause: 'M8.5 5v14M15.5 5v14',
   rename: 'M4 20h16M6 16l1-4 8.5-8.5 3 3L10 15l-4 1z',
+  folder: 'M3.5 6h6.2l2 2.2h8.8V19h-17z',
   grip: 'M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01',
 } as const;
 

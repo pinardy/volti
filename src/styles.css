@@ -2323,6 +2323,141 @@ select {
   width: min(560px, 94vw);
 }
 
+/* ---- Folders in the library ---- */
+.library-heading {
+  margin: 6px 2px 8px;
+  color: var(--muted);
+  font: italic 17px var(--score);
+}
+
+.folders {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 8px;
+  margin: 0 0 20px;
+  padding: 0;
+  list-style: none;
+}
+
+.folders-wide {
+  grid-column: 1 / -1;
+}
+
+.folder-tile {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 58px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--bar-2);
+  text-align: left;
+}
+
+.folder-tile > svg {
+  flex: none;
+  color: var(--blue);
+}
+
+.folder-tile:active {
+  background: var(--press);
+}
+
+.folder-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.folder-name {
+  overflow: hidden;
+  font-weight: 550;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.folder-count {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.folder-new {
+  border: 1px dashed var(--line);
+  background: none;
+  color: var(--muted);
+}
+
+.folder-new > svg {
+  color: inherit;
+}
+
+.folder-head {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin: 0 0 8px -6px;
+}
+
+.folder-head-text {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  padding-left: 4px;
+}
+
+.folder-head-text h3 {
+  margin: 0;
+  overflow: hidden;
+  font: italic 24px/1.2 var(--score);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.folder-head-text span {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.folder-choose {
+  margin-bottom: 10px;
+}
+
+.folder-hint {
+  margin: 0 2px 6px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.folder-pick {
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+}
+
+.folder-pick .row-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.folder-check {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border: 2px solid var(--muted);
+  border-radius: 7px;
+}
+
+.folder-check.is-on {
+  border-color: var(--blue);
+  background: var(--blue);
+  color: #fff;
+}
+
 .covers {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(116px, 1fr));
