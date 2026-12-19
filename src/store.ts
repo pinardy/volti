@@ -142,7 +142,7 @@ export interface State {
   setSpread(spread: boolean): void;
   updateSettings(patch: Partial<Settings>): void;
   renameScore(id: string, name: string): void;
-  updateScore(id: string, patch: Partial<Pick<Score, 'name' | 'composer' | 'tags' | 'crop' | 'pageCrops' | 'scrollSpeed'>>): void;
+  updateScore(id: string, patch: Partial<Pick<Score, 'name' | 'composer' | 'tags' | 'crop' | 'pageCrops' | 'scrollSpeed' | 'markScale'>>): void;
   /** Carry on into the neighbouring tab (at the end or start of a score). */
   continueTab(dir: 1 | -1): void;
   /** Drop everything cached for a score whose pages were just edited. */

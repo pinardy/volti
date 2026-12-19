@@ -2,10 +2,43 @@ import { polylineD } from '../geometry';
 import { STAMPS, STAMP_GROUPS, stampFontCss, type StampDef } from '../stamps';
 import { HIGHLIGHT_COLORS, INK_COLORS, useStore } from '../store';
 import { shapePoints } from '../geometry';
-import { DEFAULT_LAYER, layersOf, type CustomStamp, type EraserMode, type ShapeKind, type Tool } from '../types';
+import { DEFAULT_LAYER, MARK_SCALE_MAX, MARK_SCALE_MIN, layersOf, type CustomStamp, type EraserMode, type ShapeKind, type Tool } from '../types';
 import { unionBounds } from '../geometry';
 import { ItemView } from './Ink';
 import { Icon, type IconName } from './Icon';
+import { Slider } from './Slider';
+
+/**
+ * How big stamps and text are drawn on this score. Printed music comes in many sizes, so
+ * one setting per score resizes every stamp and text marking on it, old and new together.
+ */
+function MarkSize() {
+  const scoreId = useStore((s) => s.activeId);
+  const scale = useStore((s) => (s.activeId ? (s.scores[s.activeId]?.markScale ?? 1) : 1));
+  if (!scoreId) return null;
+  const set = (markScale: number) => useStore.getState().updateScore(scoreId, { markScale });
+  return (
+    <div className="mark-size">
+      <label className="slider-row">
+        <span>Marking size</span>
+        <Slider
+          min={MARK_SCALE_MIN}
+          max={MARK_SCALE_MAX}
+          step={0.05}
+          value={scale}
+          aria-label="Size of stamps and text on this score"
+          onChange={(e) => set(Number(e.currentTarget.value))}
+        />
+        <output>{Math.round(scale * 100)}%</output>
+      </label>
+      {scale !== 1 && (
+        <button className="chip" onClick={() => set(1)}>
+          Reset
+        </button>
+      )}
+    </div>
+  );
+}
 
 const TOOLS: { tool: Tool; icon: IconName; label: string }[] = [
   { tool: 'pen', icon: 'pen', label: 'Pen' },
@@ -175,6 +208,7 @@ export function AnnotateBar() {
       </div>
       {/* Tool options float over the top of the page, so the page does not change size when you switch tools. */}
       <div className="annotate-sub">
+      {(tool === 'stamp' || tool === 'text') && <MarkSize />}
       {tool === 'stamp' && (
         <div className="stamp-tray" role="radiogroup" aria-label="Stamp">
           {customStamps.length > 0 && (

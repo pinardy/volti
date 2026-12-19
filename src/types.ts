@@ -133,6 +133,11 @@ export interface Score {
   activeLayer?: string;
   /** Auto-scroll speed in pages a minute. */
   scrollSpeed?: number;
+  /**
+   * Stamps and text on this score are drawn at this multiple of their saved size, so they
+   * can be matched to how big the printed music is. Absent means 1.
+   */
+  markScale?: number;
   /** Bumped when the pages are edited, so cached pictures of the old pages are dropped. */
   rev?: number;
 }
@@ -173,3 +178,12 @@ export const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().to
 
 export const layersOf = (score: { layers?: Layer[] }) => (score.layers?.length ? score.layers : defaultLayers());
 export const layerOf = (item: Item) => item.layer ?? DEFAULT_LAYER;
+
+export const MARK_SCALE_MIN = 0.4;
+export const MARK_SCALE_MAX = 2.5;
+
+/** Stamps and text drawn k times their saved size, around their own anchor. Pen strokes are left as drawn. */
+export function scaleMarks(items: Item[], k: number): Item[] {
+  if (k === 1) return items;
+  return items.map((i) => (i.type === 'stamp' || i.type === 'text' ? { ...i, size: Math.round(i.size * k * 1000) / 1000 } : i));
+}
