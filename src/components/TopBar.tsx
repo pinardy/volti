@@ -113,6 +113,7 @@ function MoreMenu({ onClose, closing }: { onClose(): void; closing: boolean }) {
           {toggle('twoPages', 'Two pages in landscape', 'Side by side when the tablet is turned')}
           {toggle('halfTurns', 'Half-page turns', 'The top half turns first, so you can read ahead')}
           {toggle('continueTabs', 'Carry on into the next tab', 'Turning past the last page opens the next score')}
+          {toggle('autoHideBars', 'Hide the bars when you turn', 'The music gets the whole screen. Tap the middle to bring them back')}
           {document.fullscreenEnabled &&
             switchItem(fullscreen, 'Full screen', null, () => {
               if (fullscreen) void document.exitFullscreen();
@@ -154,6 +155,7 @@ export function TopBar() {
   const annotating = useStore((s) => s.annotating);
   const panel = useStore((s) => s.panel);
   const toolsOpen = useStore((s) => s.toolsOpen);
+  const toolsBusy = useStore((s) => s.toolsBusy);
   const { setActive, closeTab, moveTab, setPanel, setAnnotating, setToolsOpen } = useStore.getState();
   const [menuOpen, setMenuOpen] = useState(false);
   const menu = usePresence(menuOpen, 140);
@@ -264,7 +266,7 @@ export function TopBar() {
           <button className={`icon-btn${panel === 'marks' ? ' is-on' : ''}`} aria-label="Bookmarks and jump links" onClick={() => setPanel(panel === 'marks' ? null : 'marks')}>
             <Icon name="bookmark" />
           </button>
-          <button className={`icon-btn${toolsOpen ? ' is-on' : ''}`} aria-label="Metronome and tuner" aria-pressed={toolsOpen} onClick={() => setToolsOpen(!toolsOpen)}>
+          <button className={`icon-btn tools-btn${toolsOpen ? ' is-on' : ''}${toolsBusy && !toolsOpen ? ' is-busy' : ''}`} aria-label={toolsBusy && !toolsOpen ? 'Metronome and tuner. Still playing' : 'Metronome and tuner'} aria-pressed={toolsOpen} onClick={() => setToolsOpen(!toolsOpen)}>
             <Icon name="metronome" />
           </button>
           <button className="icon-btn" aria-label="View options and export" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}>

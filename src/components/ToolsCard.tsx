@@ -6,10 +6,35 @@ import { Slider } from './Slider';
 type AudioContextCtor = typeof AudioContext;
 const AudioCtx: AudioContextCtor | undefined = window.AudioContext ?? (window as unknown as { webkitAudioContext?: AudioContextCtor }).webkitAudioContext;
 
-function Metronome() {
-  const [bpm, setBpm] = useState(80);
-  const [beats, setBeats] = useState(4);
+function Metronome({ onRunning }: { onRunning(on: boolean): void }) {
+  // Each score keeps its own tempo and beats. A score that has none yet carries on with what was last set.
+  const scoreId = useStore((s) => s.activeId);
+  const [bpm, setBpmState] = useState(() => useStore.getState().scores[scoreId ?? '']?.tempo ?? 80);
+  const [beats, setBeatsState] = useState(() => useStore.getState().scores[scoreId ?? '']?.beats ?? 4);
   const [running, setRunning] = useState(false);
+  useEffect(() => {
+    const score = useStore.getState().scores[scoreId ?? ''];
+    if (score?.tempo) setBpmState(score.tempo);
+    if (score?.beats) setBeatsState(score.beats);
+  }, [scoreId]);
+  useEffect(() => onRunning(running), [running]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Only a change made by hand is saved to the score, a moment after the last one, so dragging the slider writes once.
+  const saveTimer = useRef(0);
+  const remember = (patch: { tempo?: number; beats?: number }) => {
+    window.clearTimeout(saveTimer.current);
+    const id = useStore.getState().activeId;
+    if (id) saveTimer.current = window.setTimeout(() => useStore.getState().updateScore(id, { tempo: live.current.bpm, beats: live.current.beats, ...patch }), 400);
+  };
+  const setBpm = (next: number | ((bpm: number) => number)) => {
+    const value = typeof next === 'function' ? next(live.current.bpm) : next;
+    setBpmState(value);
+    remember({ tempo: value });
+  };
+  const setBeats = (value: number) => {
+    setBeatsState(value);
+    remember({ beats: value });
+  };
   const [beat, setBeat] = useState(-1);
   const live = useRef({ bpm, beats });
   live.current = { bpm, beats };
@@ -140,8 +165,12 @@ function detectPitch(buffer: Float32Array, sampleRate: number): number | null {
   return sampleRate / (best + shift);
 }
 
-function Tuner({ a4, setA4 }: { a4: number; setA4(hz: number): void }) {
+function Tuner({ a4, setA4, open }: { a4: number; setA4(hz: number): void; open: boolean }) {
   const [listening, setListening] = useState(false);
+  // The microphone is never left on behind a closed card.
+  useEffect(() => {
+    if (!open) setListening(false);
+  }, [open]);
   const [reading, setReading] = useState<{ note: string; octave: number; cents: number; hz: number } | null>(null);
   const [problem, setProblem] = useState('');
   const a4Ref = useRef(a4);
@@ -238,10 +267,11 @@ function Tuner({ a4, setA4 }: { a4: number; setA4(hz: number): void }) {
 const DRONE_NAMES = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
 
 /** A held reference pitch on any note, tuned to the chosen A. Changing note or octave glides to it without a gap. */
-function Drone({ a4 }: { a4: number }) {
+function Drone({ a4, onPlaying }: { a4: number; onPlaying(on: boolean): void }) {
   const [note, setNote] = useState(9);
   const [octave, setOctave] = useState(3);
   const [playing, setPlaying] = useState(false);
+  useEffect(() => onPlaying(playing), [playing]); // eslint-disable-line react-hooks/exhaustive-deps
   const [volume, setVolume] = useState(0.5);
   const [fifth, setFifth] = useState(false);
   const voice = useRef<{ ctx: AudioContext; root: OscillatorNode; top: OscillatorNode; topGain: GainNode; gain: GainNode } | null>(null);
@@ -332,12 +362,20 @@ function Drone({ a4 }: { a4: number }) {
   );
 }
 
-export function ToolsCard({ closing = false }: { closing?: boolean }) {
-  const setToolsOpen = useStore((s) => s.setToolsOpen);
+/**
+ * The practice tools. Closing the card while the metronome or drone is sounding
+ * only hides it (`open` false): the sound carries on, and the card comes back as it was.
+ */
+export function ToolsCard({ closing = false, open = true }: { closing?: boolean; open?: boolean }) {
+  const { setToolsOpen, setToolsBusy } = useStore.getState();
   const [view, setView] = useState<'metronome' | 'tuner' | 'drone'>('metronome');
   const [a4, setA4] = useState(440);
+  const [ticking, setTicking] = useState(false);
+  const [droning, setDroning] = useState(false);
+  useEffect(() => setToolsBusy(ticking || droning), [ticking, droning]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => setToolsBusy(false), []); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <section className={`tools-card${closing ? ' is-closing' : ''}`} aria-label="Metronome and tuner">
+    <section className={`tools-card${closing ? ' is-closing' : ''}`} aria-label="Metronome and tuner" hidden={!open}>
       <div className="tools-head">
         <div className="segments" role="tablist">
           <button role="tab" aria-selected={view === 'metronome'} className={view === 'metronome' ? 'is-on' : ''} onClick={() => setView('metronome')}>
@@ -356,13 +394,13 @@ export function ToolsCard({ closing = false }: { closing?: boolean }) {
       </div>
       {/* All stay mounted, so the metronome or drone keeps going while you look at another tab. */}
       <div hidden={view !== 'metronome'}>
-        <Metronome />
+        <Metronome onRunning={setTicking} />
       </div>
       <div hidden={view !== 'tuner'}>
-        <Tuner a4={a4} setA4={setA4} />
+        <Tuner a4={a4} setA4={setA4} open={open} />
       </div>
       <div hidden={view !== 'drone'}>
-        <Drone a4={a4} />
+        <Drone a4={a4} onPlaying={setDroning} />
       </div>
     </section>
   );

@@ -21,7 +21,7 @@ export const MEDIUM = 2;
 export type SizedTool = 'pen' | 'highlighter' | 'eraser' | 'shape' | 'text' | 'stamp';
 export const isSized = (tool: Tool): tool is SizedTool => tool !== 'select' && tool !== 'snip' && tool !== 'link';
 
-const DEFAULT_SETTINGS: Settings = { twoPages: true, halfTurns: false, continueTabs: true, stylusOnly: true, paper: 'white', layout: 'pages', theme: 'dark' };
+const DEFAULT_SETTINGS: Settings = { twoPages: true, halfTurns: false, continueTabs: true, stylusOnly: true, paper: 'white', layout: 'pages', theme: 'dark', autoHideBars: true };
 
 let stylusHints = 0;
 
@@ -95,6 +95,10 @@ export interface State {
   ready: boolean;
   scores: Record<string, Score>;
   setlists: Setlist[];
+  /** Every folder by name, including empty ones. A score is in a folder when the name is among its tags. */
+  folders: string[];
+  /** The metronome or drone is sounding, so the practice tools stay alive while their card is closed. */
+  toolsBusy: boolean;
   tabs: string[];
   activeId: string | null;
   positions: Record<string, Position>;
@@ -147,11 +151,12 @@ export interface State {
   moveTab(from: number, to: number): void;
   setPosition(scoreId: string, position: Position): void;
   goTo(page: number): void;
-  turn(dir: 1 | -1): void;
+  /** Turn the page. Hides the bars when that setting is on, unless `keepBars` (a turn made from the bars themselves). */
+  turn(dir: 1 | -1, keepBars?: boolean): void;
   setSpread(spread: boolean): void;
   updateSettings(patch: Partial<Settings>): void;
   renameScore(id: string, name: string): void;
-  updateScore(id: string, patch: Partial<Pick<Score, 'name' | 'composer' | 'tags' | 'crop' | 'pageCrops' | 'scrollSpeed' | 'markScale'>>): void;
+  updateScore(id: string, patch: Partial<Pick<Score, 'name' | 'composer' | 'tags' | 'crop' | 'pageCrops' | 'scrollSpeed' | 'markScale' | 'tempo' | 'beats'>>): void;
   /** Carry on into the neighbouring tab (at the end or start of a score). */
   continueTab(dir: 1 | -1): void;
   /** Drop everything cached for a score whose pages were just edited. */
@@ -195,6 +200,12 @@ export interface State {
   followLink(scoreId: string, link: JumpLink): void;
 
   createSetlist(name: string): void;
+  createFolder(name: string): void;
+  /** Rename a folder on every score in it. Renaming onto another folder's name puts the two together. */
+  renameFolder(from: string, to: string): void;
+  /** Delete a folder. Its scores stay in the library. */
+  deleteFolder(name: string): void;
+  setToolsBusy(busy: boolean): void;
   renameSetlist(id: string, name: string): void;
   removeSetlist(id: string): void;
   addToSetlist(id: string, scoreId: string): void;
@@ -219,6 +230,10 @@ export interface State {
   hintStylusOnly(): void;
 }
 
+/** What is remembered of the pen between visits. */
+const PEN_KEYS = ['tool', 'inkColor', 'highlightColor', 'sizes', 'stampKind', 'shapeKind', 'eraserMode'] as const;
+type PenSetup = Pick<State, (typeof PEN_KEYS)[number]>;
+
 export const useStore = create<State>((set, get) => {
   const saveScore = (id: string, patch: Partial<Score>) => {
     const score = get().scores[id];
@@ -227,6 +242,17 @@ export const useStore = create<State>((set, get) => {
     set((s) => ({ scores: { ...s.scores, [id]: next } }));
     void db.putScore(next);
   };
+
+  /** Keep the folder list: the names given, without repeats, in the order they were made. */
+  const saveFolders = (names: string[]) => {
+    const next = [...new Set(names)];
+    const now = get().folders;
+    if (next.length === now.length && next.every((f, i) => f === now[i])) return;
+    set({ folders: next });
+    void db.setValue('folders', next);
+  };
+  /** Every tag on a score is a folder, so ones that arrive with a backup or an older library join the list. */
+  const syncFolders = () => saveFolders([...get().folders, ...Object.values(get().scores).flatMap((s) => s.tags ?? [])]);
 
   const saveSetlist = (id: string, change: (setlist: Setlist) => Setlist) => {
     const current = get().setlists.find((s) => s.id === id);
@@ -263,6 +289,8 @@ export const useStore = create<State>((set, get) => {
     stampKind: 'downbow',
     panel: null,
     toolsOpen: false,
+    toolsBusy: false,
+    folders: [],
     barsVisible: true,
     pendingLink: null,
     flash: null,
@@ -292,12 +320,22 @@ export const useStore = create<State>((set, get) => {
         db.getValue<number>('backupSnoozedUntil'),
         db.getValue<boolean>('gestureHintSeen'),
       ]);
+      const [pen, folders] = await Promise.all([db.getValue<Partial<PenSetup>>('pen'), db.getValue<string[]>('folders')]);
       const scores = Object.fromEntries(scoreList.map((s) => [s.id, s]));
       const tabs = (session?.tabs ?? []).filter((id) => scores[id]);
       const activeId = session?.activeId && tabs.includes(session.activeId) ? session.activeId : (tabs[0] ?? null);
       const positions = Object.fromEntries(scoreList.map((s) => [s.id, { page: s.lastPage || 1, half: false }]));
       set({ ready: true, scores, setlists, tabs, activeId, positions, settings: { ...DEFAULT_SETTINGS, ...settings }, customStamps: customStamps ?? [] });
       set({ lastBackupAt: lastBackupAt ?? null, backupSnoozedUntil: backupSnoozedUntil ?? 0, gestureHintSeen: !!gestureHintSeen });
+      // The pen as it was left: tool, colours and each tool's size.
+      if (pen) {
+        const { sizes, ...rest } = pen;
+        const known = Object.fromEntries(Object.entries(rest).filter(([key, value]) => (PEN_KEYS as readonly string[]).includes(key) && typeof value === 'string'));
+        set({ ...known, sizes: { ...get().sizes, ...sizes } } as Partial<State>);
+        if (get().stampKind.startsWith('custom:') && !get().customStamps.some((c) => `custom:${c.id}` === get().stampKind)) set({ stampKind: 'downbow' });
+      }
+      set({ folders: folders ?? [] });
+      syncFolders();
     },
 
     async importFiles(files) {
@@ -393,9 +431,10 @@ export const useStore = create<State>((set, get) => {
       if (activeId) get().setPosition(activeId, { page, half: false });
     },
 
-    turn(dir) {
+    turn(dir, keepBars) {
       const { activeId, scores, positions, spread, settings, tabs } = get();
       if (!activeId) return;
+      if (!keepBars && settings.autoHideBars && get().barsVisible && !get().annotating && !get().pendingLink) set({ barsVisible: false });
       if (settings.layout === 'scroll') return scrollBus.emit(dir);
       const count = scores[activeId].pageCount;
       const pos = positions[activeId] ?? { page: 1, half: false };
@@ -528,6 +567,7 @@ export const useStore = create<State>((set, get) => {
       }
       if (clean.composer !== undefined) clean.composer = clean.composer.trim();
       if (clean.tags) clean.tags = [...new Set(clean.tags.map((t) => t.trim()).filter(Boolean))];
+      if (clean.tags) saveFolders([...get().folders, ...clean.tags]);
       saveScore(id, clean);
     },
 
@@ -541,6 +581,7 @@ export const useStore = create<State>((set, get) => {
         items: {},
         positions: { ...Object.fromEntries(scoreList.map((x) => [x.id, { page: x.lastPage || 1, half: false }])), ...s.positions },
       }));
+      syncFolders();
     },
 
     async removeScore(id) {
@@ -763,6 +804,26 @@ export const useStore = create<State>((set, get) => {
       }, 2000);
     },
 
+    createFolder(name) {
+      if (name.trim()) saveFolders([...get().folders, name.trim()]);
+    },
+    renameFolder(from, to) {
+      const next = to.trim();
+      if (!next || next === from) return;
+      saveFolders(get().folders.map((f) => (f === from ? next : f)));
+      for (const score of Object.values(get().scores)) {
+        if (score.tags?.includes(from)) get().updateScore(score.id, { tags: score.tags.map((t) => (t === from ? next : t)) });
+      }
+    },
+    deleteFolder(name) {
+      for (const score of Object.values(get().scores)) {
+        if (score.tags?.includes(name)) get().updateScore(score.id, { tags: score.tags.filter((t) => t !== name) });
+      }
+      saveFolders(get().folders.filter((f) => f !== name));
+    },
+    setToolsBusy(toolsBusy) {
+      if (get().toolsBusy !== toolsBusy) set({ toolsBusy });
+    },
     createSetlist(name) {
       const setlist: Setlist = { id: uid(), name: name.trim() || 'Untitled setlist', scoreIds: [] };
       set((s) => ({ setlists: [...s.setlists, setlist] }));
@@ -796,9 +857,21 @@ export const useStore = create<State>((set, get) => {
       if (!setlist) return;
       const next = [...new Set(setlist.scoreIds.filter((scoreId) => scores[scoreId]))];
       if (!next.length) return get().showToast('This setlist has no scores yet.');
+      const before = { tabs, activeId: get().activeId, positions: get().positions };
       tabs.filter((tab) => !next.includes(tab)).forEach(releaseDoc);
       set({ tabs: next, activeId: next[0], panel: null, annotating: false, pendingLink: null });
       next.forEach((scoreId) => get().setPosition(scoreId, { page: 1, half: false }));
+      // A setlist takes the place of the open tabs; offer them back if any were closed.
+      if (before.tabs.some((tab) => !next.includes(tab))) {
+        get().showToast(`“${setlist.name}” opened in place of your tabs.`, {
+          label: 'Undo',
+          run: () => {
+            const tabsNow = before.tabs.filter((tab) => get().scores[tab]);
+            set({ tabs: tabsNow, activeId: before.activeId && tabsNow.includes(before.activeId) ? before.activeId : (tabsNow[0] ?? null) });
+            tabsNow.forEach((scoreId) => before.positions[scoreId] && get().setPosition(scoreId, before.positions[scoreId]));
+          },
+        });
+      }
     },
 
     setAnnotating(on) {
@@ -848,6 +921,13 @@ export const useStore = create<State>((set, get) => {
       get().showToast('Only a stylus can mark the page. To draw with a finger, turn off Stylus only in the ⋯ menu.');
     },
   };
+});
+
+// Remember the pen between visits.
+useStore.subscribe((state, previous) => {
+  if (state.ready && PEN_KEYS.some((key) => state[key] !== previous[key])) {
+    void db.setValue('pen', Object.fromEntries(PEN_KEYS.map((key) => [key, state[key]])));
+  }
 });
 
 // Remember which tabs are open between visits.
