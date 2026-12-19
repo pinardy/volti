@@ -2,7 +2,7 @@ import { memo, useEffect, useMemo, useRef, useState, type PointerEvent as ReactP
 import { gestures } from '../gestures';
 import { bounds, eraseFromStroke, hits, inkOutline, itemsInLasso, pathD, polygonD, polylineD, shapePoints, unionBounds, type Box } from '../geometry';
 import { loadDoc } from '../pdf';
-import { HIGHLIGHT_WIDTHS, PEN_WIDTHS, STAMP_SIZES, TEXT_SIZES, moveItem, pageKey, scaleItem, useStore } from '../store';
+import { ERASER_RADII, HIGHLIGHT_WIDTHS, MEDIUM, PEN_WIDTHS, STAMP_SIZES, TEXT_SIZES, moveItem, pageKey, scaleItem, useStore } from '../store';
 import { DEFAULT_LAYER, layerOf, layersOf, scaleMarks, uid, type ImageItem, type Item, type JumpLink, type StrokeItem } from '../types';
 import { Icon } from './Icon';
 import { ItemView, isHighlight } from './Ink';
@@ -135,7 +135,7 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
     setLive({
       tool,
       color: highlighter ? s.highlightColor : s.inkColor,
-      width: (highlighter ? HIGHLIGHT_WIDTHS : PEN_WIDTHS)[s.size],
+      width: (highlighter ? HIGHLIGHT_WIDTHS[s.sizes.highlighter] : PEN_WIDTHS[s.sizes.pen]),
       filled: pressured,
       d: '',
     });
@@ -179,7 +179,8 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
 
   const eraseAt = (g: Extract<Gesture, { kind: 'erase' }>, e: { clientX: number; clientY: number }) => {
     const p = toPage(e);
-    const radius = (g.part ? 6 : 9) * p.perPx;
+    const reach = ERASER_RADII[useStore.getState().sizes.eraser];
+    const radius = (g.part ? (reach * 2) / 3 : reach) * p.perPx;
     const next: Item[] = [];
     let changed = false;
     for (const item of g.working) {
@@ -227,7 +228,7 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
     if (s.tool === 'text') {
       const hit = [...itemsRef.current].reverse().find((item) => item.type === 'text' && hits(item, p.x, p.y, 4 * p.perPx));
       if (hit && hit.type === 'text') setEditor({ id: hit.id, x: hit.x, y: hit.y, text: hit.text, size: hit.size, color: hit.color });
-      else setEditor({ id: null, x: p.x, y: p.y, text: '', size: TEXT_SIZES[s.size] * markScale, color: s.inkColor });
+      else setEditor({ id: null, x: p.x, y: p.y, text: '', size: TEXT_SIZES[s.sizes.text] * markScale, color: s.inkColor });
       return true;
     }
     if (s.tool === 'stamp') {
@@ -235,12 +236,12 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
         // A saved drawing: place a copy of its markings centred on the tap, scaled with the size buttons.
         const custom = s.customStamps.find((c) => `custom:${c.id}` === s.stampKind);
         if (!custom) return true;
-        const k = (STAMP_SIZES[s.size] / STAMP_SIZES[1]) * markScale;
+        const k = (STAMP_SIZES[s.sizes.stamp] / STAMP_SIZES[MEDIUM]) * markScale;
         const placed = custom.items.map((i) => tag({ ...moveItem(scaleItem(i, k, 0, 0), p.x, p.y), id: uid() }));
         commit([...itemsRef.current, ...placed]);
         return true;
       }
-      const stamp: Item = tag({ id: uid(), type: 'stamp', kind: s.stampKind, x: p.x, y: p.y, size: STAMP_SIZES[s.size] * markScale, color: s.inkColor });
+      const stamp: Item = tag({ id: uid(), type: 'stamp', kind: s.stampKind, x: p.x, y: p.y, size: STAMP_SIZES[s.sizes.stamp] * markScale, color: s.inkColor });
       commit([...itemsRef.current, stamp]);
       return true;
     }
@@ -385,7 +386,7 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
     const s = useStore.getState();
     if (g.kind === 'shape') {
       g.points = shapePoints(s.shapeKind, g.x0, g.y0, p.x, p.y);
-      setOverlay({ kind: 'shape', d: polylineD(g.points), color: s.inkColor, width: PEN_WIDTHS[s.size] });
+      setOverlay({ kind: 'shape', d: polylineD(g.points), color: s.inkColor, width: PEN_WIDTHS[s.sizes.shape] });
     } else if (g.kind === 'lasso') {
       const n = g.points.length;
       if (Math.hypot(p.x - g.points[n - 2], p.y - g.points[n - 1]) > 1.5 * p.perPx) g.points.push(p.x, p.y);
@@ -465,7 +466,7 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
       if (g.changed) commit(g.working);
     } else if (g.kind === 'shape') {
       if (g.points.length >= 4 && Math.hypot(g.points[2] - g.points[0], g.points[3] - g.points[1]) + Math.abs(g.points[g.points.length - 1] - g.points[1]) > 2) {
-        const stroke: StrokeItem = tag({ id: uid(), type: 'stroke', tool: 'pen', color: s.inkColor, width: PEN_WIDTHS[s.size], points: g.points.map(round), straight: true });
+        const stroke: StrokeItem = tag({ id: uid(), type: 'stroke', tool: 'pen', color: s.inkColor, width: PEN_WIDTHS[s.sizes.shape], points: g.points.map(round), straight: true });
         commit([...current, stroke]);
       }
     } else if (g.kind === 'lasso') {

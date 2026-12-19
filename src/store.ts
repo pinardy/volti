@@ -7,10 +7,19 @@ import { DEFAULT_LAYER, layersOf, uid, type CustomStamp, type Layer, type Bookma
 
 export const INK_COLORS = ['#1f2023', '#c8362b', '#2456c9', '#1d8a4e', '#8a3fc9'];
 export const HIGHLIGHT_COLORS = ['#ffd60a', '#ff9a3d', '#62d874', '#5cbcff', '#ff7ab8'];
-export const PEN_WIDTHS = [1.1, 2, 3.4];
-export const HIGHLIGHT_WIDTHS = [8, 13, 20];
-export const TEXT_SIZES = [10, 14, 20];
-export const STAMP_SIZES = [13, 18, 26];
+/** Five sizes for each tool, smallest first. The middle three are the sizes there used to be. */
+export const PEN_WIDTHS = [0.7, 1.1, 2, 3.4, 5.4];
+export const HIGHLIGHT_WIDTHS = [5, 8, 13, 20, 30];
+export const TEXT_SIZES = [8, 10, 14, 20, 28];
+export const STAMP_SIZES = [10, 13, 18, 26, 36];
+/** Eraser reach in screen pixels; erasing part of a line uses two thirds of it. */
+export const ERASER_RADII = [5, 7, 9, 14, 22];
+export const SIZE_NAMES = ['Extra small', 'Small', 'Medium', 'Large', 'Extra large'];
+export const MEDIUM = 2;
+
+/** The tools whose markings come in sizes. Each remembers its own. */
+export type SizedTool = 'pen' | 'highlighter' | 'eraser' | 'shape' | 'text' | 'stamp';
+export const isSized = (tool: Tool): tool is SizedTool => tool !== 'select' && tool !== 'snip' && tool !== 'link';
 
 const DEFAULT_SETTINGS: Settings = { twoPages: true, halfTurns: false, continueTabs: true, stylusOnly: true, paper: 'white', layout: 'pages', theme: 'dark' };
 
@@ -98,7 +107,7 @@ export interface State {
   tool: Tool;
   inkColor: string;
   highlightColor: string;
-  size: number;
+  sizes: Record<SizedTool, number>;
   stampKind: string;
   panel: Panel;
   toolsOpen: boolean;
@@ -250,7 +259,7 @@ export const useStore = create<State>((set, get) => {
     tool: 'pen',
     inkColor: INK_COLORS[0],
     highlightColor: HIGHLIGHT_COLORS[0],
-    size: 1,
+    sizes: { pen: MEDIUM, highlighter: MEDIUM, eraser: MEDIUM, shape: MEDIUM, text: MEDIUM, stamp: MEDIUM },
     stampKind: 'downbow',
     panel: null,
     toolsOpen: false,
@@ -815,7 +824,8 @@ export const useStore = create<State>((set, get) => {
       else set({ inkColor: color });
     },
     setSize(size) {
-      set({ size });
+      const { tool, sizes } = get();
+      if (isSized(tool)) set({ sizes: { ...sizes, [tool]: size } });
     },
     setStampKind(stampKind) {
       set({ stampKind, tool: 'stamp' });

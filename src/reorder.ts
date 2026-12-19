@@ -22,9 +22,28 @@ interface ReorderOptions {
 
 const HOLD_MS = 320;
 const SLOP = 6;
+/** A finger wobbles while it presses; it may drift this far during the hold before it counts as a scroll. */
+const HOLD_SLOP = 10;
 /** How close to a grid's top or bottom edge the pointer must be to scroll it, and its fastest speed in pixels a frame. */
 const SCROLL_EDGE = 64;
 const SCROLL_SPEED = 18;
+
+/**
+ * For a container whose items a finger drags after a hold: stop the container
+ * scrolling once a drag has begun. Call when the container mounts.
+ *
+ * The listener has to be there before the finger lands. A browser decides when
+ * a touch starts whether it may have to wait for touchmove listeners; one added
+ * part way through the touch can be ignored, and then the container scrolls and
+ * the drag is cancelled.
+ */
+export function guardScroll(container: HTMLElement) {
+  const block = (e: TouchEvent) => {
+    if (container.classList.contains('is-reordering') && e.cancelable) e.preventDefault();
+  };
+  container.addEventListener('touchmove', block, { passive: false });
+  return () => container.removeEventListener('touchmove', block);
+}
 
 /**
  * Drag an item to a new place among its siblings. Call from onPointerDown.
@@ -88,6 +107,8 @@ export function startReorder(e: ReactPointerEvent, options: ReorderOptions) {
       max = hi(rects[rects.length - 1]) - hi(rects[from]);
     }
     dragging = true;
+    // A buzz, where the device has one, says the hold worked and the item can be dragged.
+    if (wait) navigator.vibrate?.(12);
     item.classList.add('is-dragging');
     container.classList.add('is-reordering');
     try {
@@ -167,7 +188,7 @@ export function startReorder(e: ReactPointerEvent, options: ReorderOptions) {
       const moved = grid ? Math.hypot(dx, dy) : Math.abs(along(dx, dy));
       if (wait) {
         // Moving before the hold is up is a scroll or a swipe, not a drag.
-        if (Math.abs(dx) > SLOP || Math.abs(dy) > SLOP) cleanup();
+        if (Math.abs(dx) > HOLD_SLOP || Math.abs(dy) > HOLD_SLOP) cleanup();
         return;
       }
       if (moved < SLOP) return;
