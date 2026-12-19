@@ -408,6 +408,57 @@ button:disabled {
   background: var(--text);
 }
 
+/* One button shows the tool's current size; tapping it, or the tool again, opens the sizes. */
+.annotate .size-btn span {
+  background: var(--text);
+}
+
+.size-picker {
+  position: fixed;
+  z-index: 22;
+  display: flex;
+  gap: 2px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--bar-2);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.55);
+  animation: pop-in 0.16s cubic-bezier(0.2, 0.8, 0.3, 1);
+  transform-origin: var(--arrow, 50%) top;
+}
+
+/* A small point towards the button it opened from. */
+.size-picker::before {
+  content: '';
+  position: absolute;
+  top: -6px;
+  left: calc(var(--arrow, 50%) - 6px);
+  width: 10px;
+  height: 10px;
+  border-top: 1px solid var(--line);
+  border-left: 1px solid var(--line);
+  background: var(--bar-2);
+  transform: rotate(45deg);
+}
+
+.size-choice {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 48px;
+  border-radius: 10px;
+  color: var(--text);
+}
+
+.size-choice.is-on {
+  background: var(--bar-3);
+  box-shadow: inset 0 0 0 2px var(--blue);
+}
+
+.size-choice:not(.is-on):active {
+  background: var(--press);
+}
+
 .stamp-tray {
   display: flex;
   gap: 16px;
@@ -2096,6 +2147,7 @@ select {
 
 @media (prefers-reduced-motion: reduce) {
   .menu,
+  .size-picker,
   .drawer-left,
   .drawer-right,
   .dialog,
@@ -2665,7 +2717,9 @@ select {
 }
 
 .tab.is-dragging {
-  opacity: 0.94;
+  /* Lifts as the hold takes, so it is clear the tab can now be dragged. */
+  scale: 1.05;
+  transition: scale 0.12s ease;
 }
 
 .tabs.is-reordering {

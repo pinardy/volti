@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { exportAnnotatedPdf } from '../exportPdf';
 import { usePresence } from '../presence';
-import { startReorder } from '../reorder';
+import { guardScroll, startReorder } from '../reorder';
 import { useStore } from '../store';
 import type { Layout, PaperMode, Settings, Theme } from '../types';
 import { Icon, type IconName } from './Icon';
@@ -175,6 +175,8 @@ export function TopBar() {
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
   }, [menuOpen, listOpen]);
+
+  useEffect(() => guardScroll(tabsRef.current!), []);
 
   useEffect(() => {
     tabsRef.current?.querySelector('.tab.is-active')?.scrollIntoView({ inline: 'nearest', block: 'nearest' });

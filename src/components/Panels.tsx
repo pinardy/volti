@@ -4,7 +4,7 @@ import { pageSize, renderPageToCanvas } from '../pdf';
 import { usePresence } from '../presence';
 import { pageKey, useStore } from '../store';
 import { applyPageEdits, isUnchanged, planOf, type PlanPage } from '../pageEdit';
-import { startReorder } from '../reorder';
+import { guardScroll, startReorder } from '../reorder';
 import { readOutline, type OutlineEntry } from '../pdf';
 import { layerOf, layersOf, scaleMarks, uid, type Crop, type Item, type Score } from '../types';
 import { Icon } from './Icon';
@@ -114,6 +114,8 @@ function PageEditor({ score, onDone }: { score: Score; onDone(): void }) {
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [newName, setNewName] = useState(`${score.name} (part)`);
+  const gridRef = useRef<HTMLDivElement>(null);
+  useEffect(() => guardScroll(gridRef.current!), []);
   const others = Object.values(scores).filter((s) => s.id !== score.id).sort((a, b) => a.name.localeCompare(b.name));
   const sel = plan.filter((p) => picked.has(p.key));
   const anyOut = plan.some((p) => p.out);
@@ -228,7 +230,7 @@ function PageEditor({ score, onDone }: { score: Score; onDone(): void }) {
           ))}
         </select>
       </div>
-      <div className="overview-grid">
+      <div className="overview-grid" ref={gridRef}>
         {plan.map((p, i) =>
           p.src ? (
             <Thumb
