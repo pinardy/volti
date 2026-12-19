@@ -11,6 +11,11 @@ const SPEEDS = [0.2, 0.3, 0.4, 0.5, 0.6, 0.75, 1, 1.25, 1.5, 2, 2.5, 3];
 const MAX_ZOOM = 3;
 /** Within this of fitting the width, a pinch settles back to fit. */
 const SNAP_ZOOM = 1.06;
+const DOUBLE_TAP_MS = 260;
+const DOUBLE_TAP_PX = 40;
+const DOUBLE_TAP_ZOOM = 2;
+/** Each score's zoom, so switching tabs and back finds it as you left it. */
+const savedZooms = new Map<string, number>();
 
 /**
  * All pages in one column that fills the width, scrolled with a finger, the
@@ -30,7 +35,7 @@ export function ScrollViewer({ scoreId }: { scoreId: string }) {
   const reported = useRef(position.page);
   const columnRef = useRef<HTMLDivElement>(null);
   // 1 fits the column to the width of the screen; more makes it wider, and it then scrolls sideways too.
-  const [zoom, setZoom] = useState(1);
+  const [zoom, setZoom] = useState(() => savedZooms.get(scoreId) ?? 1);
   const zoomRef = useRef(zoom);
   zoomRef.current = zoom;
   /** After a zoom: the point of the column (at the new zoom) to put under a point of the screen. */
@@ -120,6 +125,8 @@ export function ScrollViewer({ scoreId }: { scoreId: string }) {
     if (columnRef.current) columnRef.current.style.transform = '';
     const a = anchor.current;
     anchor.current = null;
+    if (zoom > 1) savedZooms.set(scoreId, zoom);
+    else savedZooms.delete(scoreId);
     if (!a) return;
     el.scrollLeft = a.px - a.fx;
     el.scrollTop = a.py - a.fy;
@@ -308,8 +315,31 @@ export function ScrollViewer({ scoreId }: { scoreId: string }) {
     if (f < 0.22) s.turn(-1);
     else if (f > 0.78) s.turn(1);
     else if (s.locked) s.showToast('Performance lock is on. Press and hold the lock button to unlock.');
-    else if (!s.annotating && !s.pendingLink) s.setBarsVisible(!s.barsVisible);
+    else if (!s.annotating && !s.pendingLink) {
+      // A second tap close by zooms in on that spot (or back out); a single tap shows or hides the bars once it is clear no second is coming.
+      const fx = e.clientX - rect.left;
+      const fy = e.clientY - rect.top;
+      const last = middleTap.current;
+      window.clearTimeout(last.timer);
+      if (last.at && performance.now() - last.at < DOUBLE_TAP_MS && Math.hypot(fx - last.x, fy - last.y) < DOUBLE_TAP_PX) {
+        middleTap.current = { at: 0, x: 0, y: 0, timer: 0 };
+        zoomTo(zoomRef.current > 1 ? 1 : DOUBLE_TAP_ZOOM, zoomRef.current > 1 ? 0 : fx, fy);
+        return;
+      }
+      middleTap.current = {
+        at: performance.now(),
+        x: fx,
+        y: fy,
+        timer: window.setTimeout(() => {
+          middleTap.current.at = 0;
+          const now = useStore.getState();
+          now.setBarsVisible(!now.barsVisible);
+        }, DOUBLE_TAP_MS),
+      };
+    }
   };
+  const middleTap = useRef({ at: 0, x: 0, y: 0, timer: 0 });
+  useEffect(() => () => window.clearTimeout(middleTap.current.timer), []);
 
   const pixelScale = window.devicePixelRatio || 1;
   const visible = layout.filter((l) => l.top + l.height > top - box.h && l.top < top + box.h * 2);

@@ -25,6 +25,8 @@ interface View {
 }
 
 const HOME: View = { zoom: 1, tx: 0, ty: 0 };
+/** Each score's zoom and pan, so switching tabs and back finds it as you left it. */
+const savedViews = new Map<string, View>();
 const MAX_ZOOM = 4;
 /** Below this the page springs back to fit. */
 const SNAP_ZOOM = 1.06;
@@ -101,7 +103,7 @@ function PagedViewer({ scoreId }: { scoreId: string }) {
   // The zoom and pan live outside React: a gesture moves the page every frame,
   // and re-rendering the viewer that often is what makes zooming stutter.
   // React hears about the view only once it comes to rest.
-  const viewRef = useRef<View>(HOME);
+  const viewRef = useRef<View>(savedViews.get(scoreId) ?? HOME);
   const [zoomed, setZoomed] = useState(false);
   const [zoomStep, setZoomStep] = useState(1);
   const anim = useRef(0);
@@ -209,6 +211,8 @@ function PagedViewer({ scoreId }: { scoreId: string }) {
   /** The page has come to rest: draw it sharp for the new zoom and show or hide Fit page. */
   const commit = (v: View) => {
     paint(v);
+    if (v.zoom > 1) savedViews.set(scoreId, v);
+    else savedViews.delete(scoreId);
     moving(false);
     focus.current = null;
     setZoomed(v.zoom > 1);

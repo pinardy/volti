@@ -31,6 +31,11 @@ function MoreMenu({ onClose, closing }: { onClose(): void; closing: boolean }) {
   const score = useStore((s) => (s.activeId ? s.scores[s.activeId] : null));
   const showToast = useStore((s) => s.showToast);
   const [exporting, setExporting] = useState(false);
+  // Exporting a score of several pages first asks which pages to include.
+  const [choosingPages, setChoosingPages] = useState(false);
+  const position = useStore((s) => (s.activeId ? s.positions[s.activeId] : undefined));
+  const [from, setFrom] = useState('1');
+  const [to, setTo] = useState('');
 
   const faceTurns = useStore((s) => s.faceTurns);
   const { setPanel, setLocked, setFaceTurns } = useStore.getState();
@@ -61,11 +66,11 @@ function MoreMenu({ onClose, closing }: { onClose(): void; closing: boolean }) {
 
   const fullscreen = !!document.fullscreenElement;
 
-  const exportPdf = async () => {
+  const exportPdf = async (range?: { from: number; to: number }) => {
     if (!score || exporting) return;
     setExporting(true);
     try {
-      await exportAnnotatedPdf(score);
+      await exportAnnotatedPdf(score, range);
       onClose();
     } catch (error) {
       showToast(error instanceof Error ? `Export failed: ${error.message}` : 'Export failed.');
@@ -141,7 +146,44 @@ function MoreMenu({ onClose, closing }: { onClose(): void; closing: boolean }) {
             setPanel('crop');
             onClose();
           })}
-          {action('download', exporting ? 'Exporting…' : 'Export annotated PDF', 'A copy with your markings drawn in', exportPdf)}
+          {action('download', exporting ? 'Exporting…' : 'Export annotated PDF', 'A copy with your markings drawn in', () => {
+            if (!score || score.pageCount < 2) return void exportPdf();
+            if (!choosingPages) {
+              const here = position?.page ?? 1;
+              setFrom(String(here));
+              setTo(String(here));
+            }
+            setChoosingPages(!choosingPages);
+          })}
+          {choosingPages && score && (
+            <form
+              className="menu-export"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const clamp = (v: string, fallback: number) => Math.min(score.pageCount, Math.max(1, Math.round(Number(v)) || fallback));
+                const a = clamp(from, 1);
+                const b = clamp(to, score.pageCount);
+                void exportPdf({ from: Math.min(a, b), to: Math.max(a, b) });
+              }}
+            >
+              <button type="button" className="btn" disabled={exporting} onClick={() => void exportPdf()}>
+                All {score.pageCount} pages
+              </button>
+              <span className="menu-export-range">
+                <label>
+                  Pages
+                  <input type="number" inputMode="numeric" min={1} max={score.pageCount} value={from} onChange={(e) => setFrom(e.currentTarget.value)} aria-label="First page" />
+                </label>
+                <label>
+                  to
+                  <input type="number" inputMode="numeric" min={1} max={score.pageCount} value={to} onChange={(e) => setTo(e.currentTarget.value)} aria-label="Last page" />
+                </label>
+                <button type="submit" className="btn btn-primary" disabled={exporting}>
+                  Export
+                </button>
+              </span>
+            </form>
+          )}
         </div>
       </div>
     </>

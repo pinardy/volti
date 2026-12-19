@@ -5,7 +5,7 @@ import { Cover } from './Cover';
 import { pickPdfs } from '../files';
 import { useStore } from '../store';
 import type { Score, Setlist } from '../types';
-import { backUpLibrary, restoreLibrary } from '../backup';
+import { backUpLibrary, openBackup, type OpenedBackup, type RestoreMode } from '../backup';
 import { pickFile } from '../files';
 import { Icon } from './Icon';
 
@@ -34,7 +34,7 @@ export function DeleteButton({ label, onDelete }: { label: string; onDelete(): v
   );
 }
 
-function RenameForm({ value, label, onSave, onCancel }: { value: string; label: string; onSave(name: string): void; onCancel(): void }) {
+export function RenameForm({ value, label, onSave, onCancel }: { value: string; label: string; onSave(name: string): void; onCancel(): void }) {
   const [name, setName] = useState(value);
   return (
     <form
@@ -77,7 +77,11 @@ function DetailsForm({ score, onDone }: { score: Score; onDone(): void }) {
       className="details-form"
       onSubmit={(e) => {
         e.preventDefault();
-        updateScore(score.id, { name, composer, tags: newFolder.trim() ? [...tags, newFolder] : tags });
+        updateScore(score.id, {
+          name,
+          composer,
+          tags: newFolder.trim() ? [...tags, newFolder] : tags,
+        });
         onDone();
       }}
     >
@@ -93,7 +97,13 @@ function DetailsForm({ score, onDone }: { score: Score; onDone(): void }) {
         <span>Folders</span>
         <div className="chips">
           {offered.map((f) => (
-            <button key={f} type="button" className={`chip${tags.includes(f) ? ' is-on' : ''}`} aria-pressed={tags.includes(f)} onClick={() => setTags(tags.includes(f) ? tags.filter((t) => t !== f) : [...tags, f])}>
+            <button
+              key={f}
+              type="button"
+              className={`chip${tags.includes(f) ? ' is-on' : ''}`}
+              aria-pressed={tags.includes(f)}
+              onClick={() => setTags(tags.includes(f) ? tags.filter((t) => t !== f) : [...tags, f])}
+            >
               {f}
             </button>
           ))}
@@ -122,7 +132,11 @@ function DetailsForm({ score, onDone }: { score: Score; onDone(): void }) {
         <button className="btn" type="button" onClick={onDone}>
           Cancel
         </button>
-        <button className="icon-btn delete-slot" type="button" aria-label={`Delete ${score.name}`} data-tip="Delete"
+        <button
+          className="icon-btn delete-slot"
+          type="button"
+          aria-label={`Delete ${score.name}`}
+          data-tip="Delete"
           onClick={() => {
             onDone();
             void removeScore(score.id);
@@ -147,7 +161,14 @@ function useBackupState() {
   const oldest = Math.min(...fresh.map((s) => s.addedAt));
   // Speak up after five new scores, or when even one has gone a month without a backup.
   const due = fresh.length >= 5 || (fresh.length > 0 && Date.now() - oldest > 30 * DAY);
-  return { total: all.length, bytes: all.reduce((n, s) => n + s.bytes, 0), fresh: fresh.length, lastBackupAt, due, nudge: due && Date.now() > snoozedUntil };
+  return {
+    total: all.length,
+    bytes: all.reduce((n, s) => n + s.bytes, 0),
+    fresh: fresh.length,
+    lastBackupAt,
+    due,
+    nudge: due && Date.now() > snoozedUntil,
+  };
 }
 
 function ago(time: number) {
@@ -200,7 +221,23 @@ const countOf = (n: number) => `${n} ${n === 1 ? 'score' : 'scores'}`;
  * A folder is a name shared by the scores in it (stored as the score's tags),
  * so a score can be in more than one, and deleting a folder keeps its scores.
  */
-function FolderView({ name, query, sort, search, startChoosing, onRename, onClose }: { name: string; query: string; sort: Sort; search: React.ReactNode; startChoosing: boolean; onRename(name: string): void; onClose(): void }) {
+function FolderView({
+  name,
+  query,
+  sort,
+  search,
+  startChoosing,
+  onRename,
+  onClose,
+}: {
+  name: string;
+  query: string;
+  sort: Sort;
+  search: React.ReactNode;
+  startChoosing: boolean;
+  onRename(name: string): void;
+  onClose(): void;
+}) {
   const scores = useStore((s) => s.scores);
   const { updateScore, showToast, renameFolder, deleteFolder } = useStore.getState();
   const [choosing, setChoosing] = useState(startChoosing);
@@ -208,7 +245,10 @@ function FolderView({ name, query, sort, search, startChoosing, onRename, onClos
   const all = Object.values(scores);
   const inside = all.filter((s) => s.tags?.includes(name));
 
-  const put = (score: Score, on: boolean) => updateScore(score.id, { tags: on ? [...(score.tags ?? []), name] : (score.tags ?? []).filter((t) => t !== name) });
+  const put = (score: Score, on: boolean) =>
+    updateScore(score.id, {
+      tags: on ? [...(score.tags ?? []), name] : (score.tags ?? []).filter((t) => t !== name),
+    });
 
   const rename = (to: string) => {
     const next = to.trim();
@@ -325,7 +365,13 @@ function Scores({ onBackUp }: { onBackUp(): void }) {
     <div className="search-row">
       <label className="search">
         <Icon name="search" size={18} />
-        <input type="search" value={query} onChange={(e) => setQuery(e.currentTarget.value)} placeholder={folder ? `Search ${folder.name}` : 'Search titles, composers, folders'} aria-label="Search scores" />
+        <input
+          type="search"
+          value={query}
+          onChange={(e) => setQuery(e.currentTarget.value)}
+          placeholder={folder ? `Search ${folder.name}` : 'Search titles, composers, folders'}
+          aria-label="Search scores"
+        />
       </label>
       <select value={sort} onChange={(e) => setSort(e.currentTarget.value as Sort)} aria-label="Sort scores">
         <option value="name">Title</option>
@@ -393,7 +439,14 @@ function Scores({ onBackUp }: { onBackUp(): void }) {
                           create();
                         }}
                       >
-                        <input autoFocus value={newName} onChange={(e) => setNewName(e.currentTarget.value)} onKeyDown={(e) => e.key === 'Escape' && setNaming(false)} placeholder="Name, for example Grade 6" aria-label="New folder name" />
+                        <input
+                          autoFocus
+                          value={newName}
+                          onChange={(e) => setNewName(e.currentTarget.value)}
+                          onKeyDown={(e) => e.key === 'Escape' && setNaming(false)}
+                          placeholder="Name, for example Grade 6"
+                          aria-label="New folder name"
+                        />
                         <button className="btn btn-primary" type="submit" disabled={!newName.trim()}>
                           Create
                         </button>
@@ -468,7 +521,13 @@ function SetlistCard({ setlist }: { setlist: Setlist }) {
                   disabled={last < 1}
                   onPointerDown={(e) => {
                     const row = e.currentTarget.closest<HTMLElement>('.row')!;
-                    startReorder(e, { item: row, container: row.parentElement!, selector: ':scope > .row', axis: 'y', onDrop: (from, to) => moveInSetlist(setlist.id, from, to) });
+                    startReorder(e, {
+                      item: row,
+                      container: row.parentElement!,
+                      selector: ':scope > .row',
+                      axis: 'y',
+                      onDrop: (from, to) => moveInSetlist(setlist.id, from, to),
+                    });
                   }}
                   onKeyDown={(e) => {
                     const to = e.key === 'ArrowUp' ? index - 1 : e.key === 'ArrowDown' ? index + 1 : -1;
@@ -484,7 +543,15 @@ function SetlistCard({ setlist }: { setlist: Setlist }) {
                   <Icon name="grip" size={20} />
                 </button>
                 <span className="row-index">{index + 1}</span>
-                <span className="row-title">{scores[scoreId]?.name ?? 'Deleted score'}</span>
+                <span className="row-title">
+                  {scores[scoreId]?.name ?? 'Deleted score'}
+                  {setlist.scoreIds.indexOf(scoreId) < index && <span className="row-note"> (again)</span>}
+                </span>
+                {scores[scoreId] && (
+                  <button className="icon-btn" aria-label={`Play ${scores[scoreId].name} again at the end`} data-tip="Play again later" onClick={() => addToSetlist(setlist.id, scoreId)}>
+                    <Icon name="copy" size={18} />
+                  </button>
+                )}
                 <button className="icon-btn" aria-label="Remove from setlist" onClick={() => removeFromSetlist(setlist.id, index)}>
                   <Icon name="close" size={20} />
                 </button>
@@ -509,7 +576,12 @@ function SetlistCard({ setlist }: { setlist: Setlist }) {
                   const at = setlist.scoreIds.indexOf(score.id);
                   return (
                     <li key={score.id} className="row">
-                      <button className="row-main folder-pick" role="checkbox" aria-checked={at >= 0} onClick={() => (at >= 0 ? removeFromSetlist(setlist.id, at) : addToSetlist(setlist.id, score.id))}>
+                      <button
+                        className="row-main folder-pick"
+                        role="checkbox"
+                        aria-checked={at >= 0}
+                        onClick={() => (at >= 0 ? removeFromSetlist(setlist.id, at) : addToSetlist(setlist.id, score.id))}
+                      >
                         <span className={`folder-check${at >= 0 ? ' is-on' : ''}`}>{at >= 0 && <Icon name="check" size={16} />}</span>
                         <span className="row-text">
                           <span className="row-title">{score.name}</span>
@@ -562,9 +634,38 @@ function Setlists() {
 }
 
 function BackupRow() {
-  const { reloadLibrary, showToast, markBackedUp } = useStore.getState();
+  const { reloadLibrary, showToast, markBackedUp, applyPen } = useStore.getState();
   const state = useBackupState();
   const [busy, setBusy] = useState<'backup' | 'restore' | null>(null);
+  // A backup that holds scores already here waits for you to say which copy to keep.
+  const [asking, setAsking] = useState<OpenedBackup | null>(null);
+
+  const restore = async (backup: OpenedBackup, mode: RestoreMode) => {
+    setAsking(null);
+    setBusy('restore');
+    try {
+      const r = await backup.restore(mode);
+      await reloadLibrary();
+      if (r.replaced.length) {
+        // Undo steps for the old markings no longer fit the restored ones.
+        useStore.setState((s) => ({
+          history: Object.fromEntries(Object.entries(s.history).filter(([id]) => !r.replaced.includes(id))),
+        }));
+      }
+      if (r.pen) applyPen(r.pen);
+      const parts: string[] = [];
+      if (r.added) parts.push(`added ${r.added} ${r.added === 1 ? 'score' : 'scores'}`);
+      if (r.replaced.length) parts.push(`replaced ${r.replaced.length} with the backup's ${r.replaced.length === 1 ? 'copy' : 'copies'}`);
+      if (r.setlists) parts.push(`${r.setlists} ${r.setlists === 1 ? 'setlist' : 'setlists'}`);
+      let text = parts.length ? `Restored: ${parts.join(', ')}.` : 'Nothing new in this backup.';
+      if (r.skipped) text += ` ${r.skipped} already here ${r.skipped === 1 ? 'was' : 'were'} kept as ${r.skipped === 1 ? 'it was' : 'they were'}.`;
+      showToast(text);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'The backup could not be read.');
+    } finally {
+      setBusy(null);
+    }
+  };
   const [quota, setQuota] = useState<number | null>(null);
   useEffect(() => {
     void navigator.storage
@@ -616,17 +717,13 @@ function BackupRow() {
             if (!file) return;
             setBusy('restore');
             try {
-              const r = await restoreLibrary(file);
-              await reloadLibrary();
-              const parts = [`Restored ${r.added} ${r.added === 1 ? 'score' : 'scores'}`];
-              if (r.setlists) parts.push(`${r.setlists} ${r.setlists === 1 ? 'setlist' : 'setlists'}`);
-              let text = parts.join(' and ') + '.';
-              if (r.skipped) text += ` ${r.skipped} already here ${r.skipped === 1 ? 'was' : 'were'} left as ${r.skipped === 1 ? 'it was' : 'they were'}.`;
-              showToast(text);
-            } catch (error) {
-              showToast(error instanceof Error ? error.message : 'The backup could not be read.');
-            } finally {
+              const backup = await openBackup(file);
               setBusy(null);
+              if (backup.overlap) setAsking(backup);
+              else await restore(backup, 'keep');
+            } catch (error) {
+              setBusy(null);
+              showToast(error instanceof Error ? error.message : 'The backup could not be read.');
             }
           }}
         >
@@ -634,6 +731,27 @@ function BackupRow() {
           {busy === 'restore' ? 'Restoring…' : 'Restore from backup'}
         </button>
       </div>
+      {asking && (
+        <div className="notice restore-choice" role="alertdialog" aria-label="Scores already here">
+          <p>
+            {asking.overlap === asking.total
+              ? asking.total === 1
+                ? 'The score in this backup is'
+                : `All ${asking.total} scores in this backup are`
+              : `${asking.overlap} of the ${asking.total} scores in this backup ${asking.overlap === 1 ? 'is' : 'are'}`}{' '}
+            already here. Keep the copies on this device, or replace them with the backup's, with its markings, bookmarks and folders? Scores that are not here yet are added either way.
+          </p>
+          <button className="btn" onClick={() => void restore(asking, 'keep')}>
+            Keep mine
+          </button>
+          <button className="btn btn-primary" onClick={() => void restore(asking, 'replace')}>
+            Use the backup's
+          </button>
+          <button className="btn" onClick={() => setAsking(null)}>
+            Cancel
+          </button>
+        </div>
+      )}
       {state.total > 0 && (
         <p className="details-info">
           {state.total} {state.total === 1 ? 'score' : 'scores'} using {megabytes(state.bytes)}
