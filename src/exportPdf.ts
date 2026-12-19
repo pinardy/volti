@@ -29,7 +29,7 @@ import { saveFile } from './files';
 import { hasPressure, inkOutline } from './geometry';
 import { loadDoc } from './pdf';
 import { STAMP_BY_KIND, stampFontCss, stampStrokeWidth } from './stamps';
-import { layerOf, layersOf, type Item, type Score } from './types';
+import { layerOf, layersOf, scaleMarks, type Item, type Score } from './types';
 
 function color(hex: string) {
   const n = parseInt(hex.slice(1), 16);
@@ -120,7 +120,7 @@ export async function buildAnnotatedPdf(score: Score): Promise<Uint8Array> {
     const highlight = page.node.newExtGState('VoltiHighlight', pdf.context.obj({ Type: 'ExtGState', CA: 0.55, ca: 0.55, BM: PDFName.of('Multiply') }));
 
     page.pushOperators(pushGraphicsState(), concatTransformationMatrix(d / det, -b / det, -c / det, a / det, (c * f - d * e) / det, (b * e - a * f) / det));
-    const shown = record.items.filter((i) => !hidden.has(layerOf(i)));
+    const shown = scaleMarks(record.items.filter((i) => !hidden.has(layerOf(i))), score.markScale ?? 1);
     const ordered: Item[] = [...shown.filter((i) => i.type === 'stroke' && i.tool === 'highlighter'), ...shown.filter((i) => !(i.type === 'stroke' && i.tool === 'highlighter'))];
     for (const item of ordered) {
       if (item.type === 'stroke') {

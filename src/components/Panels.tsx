@@ -5,7 +5,7 @@ import { usePresence } from '../presence';
 import { pageKey, useStore } from '../store';
 import { applyPageEdits, isUnchanged, planOf, type PlanPage } from '../pageEdit';
 import { readOutline, type OutlineEntry } from '../pdf';
-import { layerOf, layersOf, uid, type Crop, type Item, type Score } from '../types';
+import { layerOf, layersOf, scaleMarks, uid, type Crop, type Item, type Score } from '../types';
 import { Icon } from './Icon';
 import { Slider } from './Slider';
 import { StaticInk } from './Ink';
@@ -53,7 +53,8 @@ export function Thumb({ scoreId, page, current, title, note, label, rotate = 0, 
   }, [seen, loaded, scoreId, page]);
   const layers = useStore((s) => s.scores[scoreId]?.layers);
   const hidden = new Set(layersOf({ layers }).filter((l) => !l.visible).map((l) => l.id));
-  const items = hidden.size ? all.filter((i) => !hidden.has(layerOf(i))) : all;
+  const markScale = useStore((s) => s.scores[scoreId]?.markScale ?? 1);
+  const items = scaleMarks(hidden.size ? all.filter((i) => !hidden.has(layerOf(i))) : all, markScale);
 
   useEffect(() => {
     const el = ref.current!;

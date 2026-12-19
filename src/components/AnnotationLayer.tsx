@@ -3,7 +3,7 @@ import { gestures } from '../gestures';
 import { bounds, eraseFromStroke, hits, inkOutline, itemsInLasso, pathD, polygonD, polylineD, shapePoints, unionBounds, type Box } from '../geometry';
 import { loadDoc } from '../pdf';
 import { HIGHLIGHT_WIDTHS, PEN_WIDTHS, STAMP_SIZES, TEXT_SIZES, moveItem, pageKey, scaleItem, useStore } from '../store';
-import { DEFAULT_LAYER, layerOf, layersOf, uid, type ImageItem, type Item, type JumpLink, type StrokeItem } from '../types';
+import { DEFAULT_LAYER, layerOf, layersOf, scaleMarks, uid, type ImageItem, type Item, type JumpLink, type StrokeItem } from '../types';
 import { Icon } from './Icon';
 import { ItemView, isHighlight } from './Ink';
 
@@ -64,11 +64,12 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
     const score = s.scores[scoreId];
     return score ? layersOf(score).filter((l) => !l.visible).map((l) => l.id).join('|') : '';
   });
+  // Every tool works on the markings as shown, with stamps and text at this score's marking size.
+  const markScale = useStore((s) => s.scores[scoreId]?.markScale ?? 1);
   const items = useMemo(() => {
-    if (!hiddenKey) return allItems;
-    const hidden = new Set(hiddenKey.split('|'));
-    return allItems.filter((i) => !hidden.has(layerOf(i)));
-  }, [allItems, hiddenKey]);
+    const hidden = new Set(hiddenKey ? hiddenKey.split('|') : []);
+    return scaleMarks(hidden.size ? allItems.filter((i) => !hidden.has(layerOf(i))) : allItems, markScale);
+  }, [allItems, hiddenKey, markScale]);
   const links = useStore((s) => s.scores[scoreId]?.links) ?? NO_LINKS;
   const flash = useStore((s) => s.flash);
   const pendingLink = useStore((s) => s.pendingLink);
@@ -113,7 +114,8 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
   const commit = (visible: Item[]) => {
     const shownIds = new Set(itemsRef.current.map((i) => i.id));
     const kept = allRef.current.filter((i) => !shownIds.has(i.id));
-    const all = [...kept, ...visible];
+    // Back to saved sizes: the marking size is applied only when drawing.
+    const all = [...kept, ...scaleMarks(visible, 1 / markScale)];
     useStore.getState().commitItems(scoreId, page, all);
     // Keep the refs current before the next render: the side button can switch tools within one stroke.
     itemsRef.current = visible;
@@ -225,7 +227,7 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
     if (s.tool === 'text') {
       const hit = [...itemsRef.current].reverse().find((item) => item.type === 'text' && hits(item, p.x, p.y, 4 * p.perPx));
       if (hit && hit.type === 'text') setEditor({ id: hit.id, x: hit.x, y: hit.y, text: hit.text, size: hit.size, color: hit.color });
-      else setEditor({ id: null, x: p.x, y: p.y, text: '', size: TEXT_SIZES[s.size], color: s.inkColor });
+      else setEditor({ id: null, x: p.x, y: p.y, text: '', size: TEXT_SIZES[s.size] * markScale, color: s.inkColor });
       return true;
     }
     if (s.tool === 'stamp') {
@@ -233,12 +235,12 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
         // A saved drawing: place a copy of its markings centred on the tap, scaled with the size buttons.
         const custom = s.customStamps.find((c) => `custom:${c.id}` === s.stampKind);
         if (!custom) return true;
-        const k = STAMP_SIZES[s.size] / STAMP_SIZES[1];
+        const k = (STAMP_SIZES[s.size] / STAMP_SIZES[1]) * markScale;
         const placed = custom.items.map((i) => tag({ ...moveItem(scaleItem(i, k, 0, 0), p.x, p.y), id: uid() }));
         commit([...itemsRef.current, ...placed]);
         return true;
       }
-      const stamp: Item = tag({ id: uid(), type: 'stamp', kind: s.stampKind, x: p.x, y: p.y, size: STAMP_SIZES[s.size], color: s.inkColor });
+      const stamp: Item = tag({ id: uid(), type: 'stamp', kind: s.stampKind, x: p.x, y: p.y, size: STAMP_SIZES[s.size] * markScale, color: s.inkColor });
       commit([...itemsRef.current, stamp]);
       return true;
     }
