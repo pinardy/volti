@@ -15,6 +15,7 @@ import { Cover } from './components/Cover';
 import { isPdf, pickPdfs } from './files';
 import { usePresence } from './presence';
 import { useStore } from './store';
+import { useSeamlessSwitch } from './viewerSwap';
 
 /** Performance lock: a small lock in the corner. Press and hold it to unlock, so a stray tap cannot. */
 function LockBadge() {
@@ -307,6 +308,9 @@ export default function App() {
   const pendingLink = useStore((s) => s.pendingLink);
   const locked = useStore((s) => s.locked);
   const rev = useStore((s) => (s.activeId ? (s.scores[s.activeId]?.rev ?? 0) : 0));
+  const stageRef = useRef<HTMLElement>(null);
+  const coverRef = useRef<HTMLDivElement>(null);
+  useSeamlessSwitch(stageRef, coverRef);
 
   useEffect(() => {
     void useStore.getState().init();
@@ -437,8 +441,10 @@ export default function App() {
     <div className={`app${barsOff || lockOn ? ' bars-off' : ''}${lockOn ? ' is-locked' : ''}`}>
       <TopBar />
       {annotating && activeId && <AnnotateBar />}
-      <main className="stage">
+      <main className="stage" ref={stageRef}>
         {activeId ? <Viewer key={`${activeId}:${rev}`} scoreId={activeId} /> : <Welcome />}
+        {/* Holds a still picture of the previous score while a newly opened tab draws its pages. */}
+        <div className="viewer-cover" ref={coverRef} />
         <LinkBanner />
         <FaceTurns />
         <GestureHint />

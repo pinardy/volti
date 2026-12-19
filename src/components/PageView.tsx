@@ -19,6 +19,7 @@ const MAX_CANVAS_PIXELS = 12_000_000;
 
 export const PageView = memo(function PageView({ scoreId, page, pt, width, pixelScale }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const sheetRef = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   const bookmarked = useStore((s) => s.scores[scoreId]?.bookmarks.some((b) => b.page === page));
 
@@ -54,8 +55,13 @@ export const PageView = memo(function PageView({ scoreId, page, pt, width, pixel
     };
   }, [scoreId, page, pt.w, pt.h, width, pixelScale]);
 
+  // Tell the stage when this page is drawn (or has failed), so a tab switch can reveal it.
+  useEffect(() => {
+    if (state !== 'loading') sheetRef.current?.dispatchEvent(new Event('pageready', { bubbles: true }));
+  }, [state]);
+
   return (
-    <div className="sheet" data-page={page}>
+    <div className="sheet" data-page={page} data-state={state} ref={sheetRef}>
       <canvas ref={canvasRef} className={state === 'ready' ? 'is-ready' : ''} />
       {state === 'error' && <p className="sheet-error">Page {page} could not be drawn. The PDF may be damaged.</p>}
       <AnnotationLayer scoreId={scoreId} page={page} pt={pt} cssScale={width / pt.w} />

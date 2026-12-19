@@ -97,9 +97,11 @@ function PagedViewer({ scoreId }: { scoreId: string }) {
 
   const count = score.pageCount;
   const spread = twoPages && box.w > box.h && count > 1;
+  // Wait for the frame's size: before it is measured the viewer would briefly report a single page.
+  const measured = box.w > 0;
   useEffect(() => {
-    useStore.getState().setSpread(spread);
-  }, [spread]);
+    if (measured) useStore.getState().setSpread(spread);
+  }, [spread, measured]);
 
   const page = Math.min(position.page, count);
   const left = spread ? page - ((page - 1) % 2) : page;
