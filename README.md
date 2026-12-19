@@ -11,7 +11,7 @@ The name comes from *volti subito* (V.S.), the marking that tells you to turn th
 - ✏️ **Annotate** with a pen, highlighter, shapes, text and music stamps, using a stylus while your palm rests on the screen.
 - 🗂️ **Layers**: keep your markings, your teacher's and performance notes
   apart, and share them with someone who has the same PDF.
-- ✂️ **Edit pages**: crop margins, reorder, rotate, delete or insert pages.
+- ✂️ **Edit pages**: crop margins, drag pages into a new order, rotate, delete or insert pages.
 - 📚 **Library**: search, tags, setlists, bookmarks and jump links for repeats.
 - 📷 **Scan** paper music with the camera into a PDF score.
 - 🎵 **Practice tools**: metronome, tuner and drone.

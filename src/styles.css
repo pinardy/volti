@@ -2667,6 +2667,20 @@ select {
   overflow-x: hidden;
 }
 
+/* A page in the page editor: lift the page itself, not the label under it. */
+.overview-grid.is-reordering .thumb {
+  transition: transform 0.16s ease;
+}
+
+.overview-grid.is-reordering .thumb.is-dragging {
+  box-shadow: none;
+  transition: none;
+}
+
+.thumb.is-dragging .thumb-page {
+  box-shadow: 0 0 0 3px var(--blue), 0 12px 28px rgba(0, 0, 0, 0.6);
+}
+
 .drag-handle {
   width: 36px;
   color: var(--muted);
