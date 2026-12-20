@@ -202,12 +202,28 @@ export function ScrollViewer({ scoreId }: { scoreId: string }) {
       anchor.current = { px: ((el.scrollLeft + x) * next) / zoomRef.current, py: ((el.scrollTop + y) * next) / zoomRef.current, fx: x, fy: y };
       setZoom(next);
     };
+    // A stylus that is about to start marking must not scroll the column instead. The page only
+    // becomes unscrollable once annotating, which is too late for the stroke that starts it.
+    let penAt = -Infinity;
+    const onPenDown = (e: PointerEvent) => {
+      if (e.pointerType === 'pen') penAt = performance.now();
+    };
+    const holdForPen = (e: TouchEvent) => {
+      const s = useStore.getState();
+      if (s.annotating || !s.settings.penStarts || s.locked || s.pendingLink || !e.cancelable) return;
+      const stylus = (e.changedTouches[0] as Touch & { touchType?: string })?.touchType === 'stylus' || performance.now() - penAt < 80;
+      if (stylus && (e.target as Element).closest?.('.ink-main')) e.preventDefault();
+    };
+    el.addEventListener('pointerdown', onPenDown, true);
+    el.addEventListener('touchstart', holdForPen, { passive: false });
     el.addEventListener('touchstart', onStart, { passive: true });
     el.addEventListener('touchmove', onMove, { passive: false });
     el.addEventListener('touchend', onEnd);
     el.addEventListener('touchcancel', onEnd);
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => {
+      el.removeEventListener('pointerdown', onPenDown, true);
+      el.removeEventListener('touchstart', holdForPen);
       el.removeEventListener('touchstart', onStart);
       el.removeEventListener('touchmove', onMove);
       el.removeEventListener('touchend', onEnd);

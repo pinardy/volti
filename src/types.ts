@@ -171,7 +171,13 @@ export interface Settings {
   layout: Layout;
   /** Turning a page hides the bars, so the music has the whole screen while playing. */
   autoHideBars: boolean;
+  /** A stylus touching the page starts marking it, without first switching to annotating. */
+  penStarts: boolean;
+  /** Which edge of the page the annotation palette sits on. */
+  paletteDock: PaletteDock;
 }
+
+export type PaletteDock = 'bottom' | 'left' | 'right';
 
 export interface Position {
   page: number;

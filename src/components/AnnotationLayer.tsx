@@ -285,7 +285,12 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
 
   const onPointerDown = (e: ReactPointerEvent<SVGSVGElement>) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
-    const s = useStore.getState();
+    let s = useStore.getState();
+    // A stylus on the page starts marking it straight away. Jump links are still followed with a tap.
+    if (e.pointerType === 'pen' && !s.annotating && s.settings.penStarts && !s.locked && !s.pendingLink && !linkAt(toPage(e))) {
+      s.startQuickInk();
+      s = useStore.getState();
+    }
     if (e.pointerType === 'pen' && s.annotating) {
       // The stylus always wins: drop a stroke a finger had started, and whatever the resting hand was doing.
       dropGesture();

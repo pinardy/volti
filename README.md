@@ -8,7 +8,7 @@ The name comes from *volti subito* (V.S.), the marking that tells you to turn th
 
 - 📖 **Read**: scores open in tabs, with half-page turns, two-page view, or a scrolling layout with auto-scroll.
 - 👆 **Turn pages** by tapping, swiping, a Bluetooth pedal, or turning your head.
-- ✏️ **Annotate** with a pen, highlighter, shapes, text and music stamps, using a stylus while your palm rests on the screen.
+- ✏️ **Annotate** with a pen, highlighter, shapes, text and music stamps, using a stylus while your palm rests on the screen. Touch the page with the stylus and it writes at once; the tools float at the bottom, left or right edge, whichever suits your hand.
 - 🗂️ **Layers**: keep your markings, your teacher's and performance notes
   apart, and share them with someone who has the same PDF.
 - ✂️ **Edit pages**: crop margins, drag pages into a new order, rotate, delete or insert pages.
