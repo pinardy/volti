@@ -24,7 +24,7 @@ export const isSized = (tool: Tool): tool is SizedTool => tool !== 'select' && t
 /** The tools for a quick mark in rehearsal. They keep fixed places on the palette; the rest share one. */
 export const isQuickTool = (tool: Tool) => tool === 'pen' || tool === 'highlighter' || tool === 'eraser';
 /** Stamps offered before any have been chosen, and how many recent ones are kept. */
-const STARTER_STAMPS = ['downbow', 'upbow', 'breath', 'accent', 'fermata', 'watch'];
+const STARTER_STAMPS = ['accent', 'breath', 'cresc', 'dim', 'sharp', 'watch'];
 export const MAX_RECENT_STAMPS = 6;
 /** When each stamp was last chosen in this visit. */
 const stampUsedAt = new Map<string, number>();
@@ -41,7 +41,7 @@ function withRecentStamp(recent: string[], kind: string): string[] {
   return recent.map((r, i) => (i === oldest ? kind : r));
 }
 
-const DEFAULT_SETTINGS: Settings = { twoPages: true, halfTurns: false, continueTabs: true, stylusOnly: true, paper: 'white', layout: 'pages', theme: 'dark', autoHideBars: true, penStarts: true, paletteDock: 'bottom' };
+const DEFAULT_SETTINGS: Settings = { twoPages: true, halfTurns: false, continueTabs: true, stylusOnly: true, paper: 'white', layout: 'pages', theme: 'dark', autoHideBars: true, penStarts: true, paletteDock: 'bottom', librarySort: 'name', tuningA: 440, countIn: false, silentBeat: false };
 
 let stylusHints = 0;
 
@@ -119,6 +119,8 @@ export interface State {
   folders: string[];
   /** The metronome or drone is sounding, so the practice tools stay alive while their card is closed. */
   toolsBusy: boolean;
+  /** The beat the running metronome is on, for showing it outside the card. Null while it is stopped. */
+  toolsBeat: { n: number; beat: number; beats: number; countIn: boolean } | null;
   tabs: string[];
   activeId: string | null;
   positions: Record<string, Position>;
@@ -146,6 +148,9 @@ export interface State {
   /** Colours picked beyond the built-in ones, most recent first. Shared by ink and highlighter. */
   customColors: string[];
   addCustomColor(color: string): void;
+  /** The three colours kept on the palette, for ink and for the highlighter. Their places never change, only what is in them. */
+  inkSlots: string[];
+  highlightSlots: string[];
   stampKind: string;
   panel: Panel;
   toolsOpen: boolean;
@@ -190,7 +195,7 @@ export interface State {
   setSpread(spread: boolean): void;
   updateSettings(patch: Partial<Settings>): void;
   renameScore(id: string, name: string): void;
-  updateScore(id: string, patch: Partial<Pick<Score, 'name' | 'composer' | 'tags' | 'crop' | 'pageCrops' | 'scrollSpeed' | 'markScale' | 'tempo' | 'beats'>>): void;
+  updateScore(id: string, patch: Partial<Pick<Score, 'name' | 'composer' | 'tags' | 'crop' | 'pageCrops' | 'scrollSpeed' | 'markScale' | 'tempo' | 'beats' | 'subdivision'>>): void;
   /** Carry on into the neighbouring tab (at the end or start of a score). */
   continueTab(dir: 1 | -1): void;
   /** The setlist being played, in its own order, so a piece listed twice comes round again. */
@@ -245,6 +250,7 @@ export interface State {
   /** Delete a folder. Its scores stay in the library. */
   deleteFolder(name: string): void;
   setToolsBusy(busy: boolean): void;
+  setToolsBeat(beat: { n: number; beat: number; beats: number; countIn: boolean } | null): void;
   renameSetlist(id: string, name: string): void;
   removeSetlist(id: string): void;
   addToSetlist(id: string, scoreId: string): void;
@@ -255,6 +261,8 @@ export interface State {
   setAnnotating(on: boolean): void;
   setTool(tool: Tool): void;
   setColor(color: string): void;
+  /** Choose a colour from the full set: it also takes the place on the palette of the colour in use. */
+  assignColor(color: string): void;
   setSize(size: number): void;
   setStampKind(kind: string): void;
   setShapeKind(kind: ShapeKind): void;
@@ -270,9 +278,11 @@ export interface State {
 }
 
 /** What is remembered of the pen between visits. */
-const PEN_KEYS = ['tool', 'lastExtra', 'inkColor', 'highlightColor', 'sizes', 'stampKind', 'shapeKind', 'eraserMode', 'customColors', 'recentStamps'] as const;
+const PEN_KEYS = ['tool', 'lastExtra', 'inkColor', 'highlightColor', 'sizes', 'stampKind', 'shapeKind', 'eraserMode', 'customColors', 'recentStamps', 'inkSlots', 'highlightSlots'] as const;
 /** How many colours of your own are kept beside the built-in ones. */
 export const MAX_CUSTOM_COLORS = 3;
+/** How many colours the palette keeps within reach. */
+const QUICK_SLOTS = 3;
 type PenSetup = Pick<State, (typeof PEN_KEYS)[number]>;
 
 export const useStore = create<State>((set, get) => {
@@ -338,16 +348,19 @@ export const useStore = create<State>((set, get) => {
     inkColor: INK_COLORS[0],
     highlightColor: HIGHLIGHT_COLORS[0],
     customColors: [],
+    inkSlots: INK_COLORS.slice(0, QUICK_SLOTS),
+    highlightSlots: HIGHLIGHT_COLORS.slice(0, QUICK_SLOTS),
     addCustomColor(color) {
       const c = color.toLowerCase();
       if (![...INK_COLORS, ...HIGHLIGHT_COLORS].includes(c)) set({ customColors: [c, ...get().customColors.filter((x) => x !== c)].slice(0, MAX_CUSTOM_COLORS) });
-      get().setColor(c);
+      get().assignColor(c);
     },
     sizes: { pen: MEDIUM, highlighter: MEDIUM, eraser: MEDIUM, shape: MEDIUM, text: MEDIUM, stamp: MEDIUM },
-    stampKind: 'downbow',
+    stampKind: STARTER_STAMPS[0],
     panel: null,
     toolsOpen: false,
     toolsBusy: false,
+    toolsBeat: null,
     folders: [],
     barsVisible: true,
     pendingLink: null,
@@ -644,9 +657,12 @@ export const useStore = create<State>((set, get) => {
     },
 
     applyPen(pen) {
-      const { sizes, customColors, recentStamps, ...rest } = pen as Partial<PenSetup>;
+      const { sizes, customColors, recentStamps, inkSlots, highlightSlots, ...rest } = pen as Partial<PenSetup>;
       const known = Object.fromEntries(Object.entries(rest).filter(([key, value]) => (PEN_KEYS as readonly string[]).includes(key) && typeof value === 'string'));
       set({ ...known, sizes: { ...get().sizes, ...sizes }, ...(Array.isArray(customColors) ? { customColors: customColors.filter((c) => typeof c === 'string').slice(0, MAX_CUSTOM_COLORS) } : {}) } as Partial<State>);
+      const slots = (value: unknown) => Array.isArray(value) && value.length === QUICK_SLOTS && value.every((c) => typeof c === 'string');
+      if (slots(inkSlots)) set({ inkSlots });
+      if (slots(highlightSlots)) set({ highlightSlots });
       if (get().stampKind.startsWith('custom:') && !get().customStamps.some((c) => `custom:${c.id}` === get().stampKind)) set({ stampKind: 'downbow' });
       if (isQuickTool(get().lastExtra)) set({ lastExtra: 'stamp' });
       if (Array.isArray(recentStamps)) {
@@ -914,6 +930,9 @@ export const useStore = create<State>((set, get) => {
     setToolsBusy(toolsBusy) {
       if (get().toolsBusy !== toolsBusy) set({ toolsBusy });
     },
+    setToolsBeat(toolsBeat) {
+      set({ toolsBeat });
+    },
     createSetlist(name) {
       const setlist: Setlist = { id: uid(), name: name.trim() || 'Untitled setlist', scoreIds: [] };
       set((s) => ({ setlists: [...s.setlists, setlist] }));
@@ -980,6 +999,8 @@ export const useStore = create<State>((set, get) => {
       set({ eraserMode, tool: 'eraser' });
     },
     setLocked(locked) {
+      // Said as the bars go, because the only way back is a press and hold nobody would guess.
+      if (locked && !get().locked) get().showToast('Locked. Press and hold the lock in the corner to unlock.');
       set({ locked, annotating: false, selection: null, pendingLink: null, panel: null, toolsOpen: false, barsVisible: !locked });
     },
     setFaceTurns(faceTurns) {
@@ -988,6 +1009,18 @@ export const useStore = create<State>((set, get) => {
     setColor(color) {
       if (get().tool === 'highlighter') set({ highlightColor: color });
       else set({ inkColor: color });
+    },
+    assignColor(color) {
+      const highlighting = get().tool === 'highlighter';
+      const slots = [...(highlighting ? get().highlightSlots : get().inkSlots)];
+      // The colour in use gives up its place. One that was never on the palette is in the last place, as the palette shows it.
+      const used = slots.indexOf(highlighting ? get().highlightColor : get().inkColor);
+      const at = used < 0 ? QUICK_SLOTS - 1 : used;
+      // A colour already on the palette swaps places, so none is lost and none appears twice.
+      const from = slots.indexOf(color);
+      if (from >= 0) slots[from] = slots[at];
+      slots[at] = color;
+      set(highlighting ? { highlightSlots: slots, highlightColor: color } : { inkSlots: slots, inkColor: color });
     },
     setSize(size) {
       const { tool, sizes } = get();
@@ -1011,7 +1044,7 @@ export const useStore = create<State>((set, get) => {
     hintStylusOnly() {
       if (stylusHints >= 3) return;
       stylusHints += 1;
-      get().showToast('Only a stylus can mark the page. To draw with a finger, turn off Stylus only in the ⋯ menu.');
+      get().showToast('Only a stylus marks the page. To draw with a finger too, tap ⋯ on the palette and turn on Draw with a finger.');
     },
   };
 });

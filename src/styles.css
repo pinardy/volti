@@ -299,7 +299,7 @@ button:disabled {
 
 .dock-bottom {
   right: 8px;
-  bottom: 10px;
+  bottom: calc(10px + var(--over-bottom));
   left: 8px;
   flex-direction: column;
   align-items: center;
@@ -311,8 +311,8 @@ button:disabled {
 
 .dock-left,
 .dock-right {
-  top: 8px;
-  bottom: 8px;
+  top: calc(8px + var(--over-top));
+  bottom: calc(8px + var(--over-bottom));
   align-items: center;
 }
 
@@ -410,6 +410,66 @@ button:disabled {
 .dock-left .palette-done span,
 .dock-right .palette-done span {
   display: none;
+}
+
+/* The tab that brings the palette back. Small and faint, so it takes little of the page and of the taps that turn it. */
+.palette-handle {
+  position: absolute;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 30px;
+  color: var(--text);
+  animation: fade-in 0.3s ease;
+}
+
+.palette-handle span {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 20px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--glass-2);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+  opacity: 0.6;
+  transition: opacity 0.12s ease;
+}
+
+.palette-handle:active span {
+  opacity: 1;
+}
+
+.handle-bottom {
+  bottom: env(safe-area-inset-bottom);
+  left: calc(50% - 32px);
+}
+
+.handle-left,
+.handle-right {
+  top: calc(50% - 32px);
+  width: 30px;
+  height: 64px;
+}
+
+.handle-left span,
+.handle-right span {
+  width: 20px;
+  height: 46px;
+}
+
+.handle-left {
+  left: env(safe-area-inset-left);
+}
+
+.handle-right {
+  right: env(safe-area-inset-right);
+}
+
+/* The page number shown at a turn clears the tab below it. */
+.handle-bottom ~ .page-flash {
+  bottom: calc(34px + env(safe-area-inset-bottom));
 }
 
 /* What the chosen tool offers, against the palette on the side that faces the page. */
@@ -608,7 +668,7 @@ button:disabled {
 
 /* Things that share the page's edges make room for the palette. */
 .palette-bottom .zoom-reset {
-  bottom: 74px;
+  bottom: calc(74px + var(--over-bottom));
 }
 
 .palette-right .zoom-reset {
@@ -620,7 +680,7 @@ button:disabled {
 }
 
 .palette-bottom .scroll-tools {
-  bottom: 72px;
+  bottom: calc(72px + var(--over-bottom));
 }
 
 .palette-right .scroll-tools {
@@ -991,7 +1051,7 @@ button:disabled {
 .zoom-reset {
   position: absolute;
   right: 14px;
-  bottom: 14px;
+  bottom: calc(14px + var(--over-bottom));
   min-height: 42px;
   padding: 0 16px;
   border: 1px solid var(--line);
@@ -1042,9 +1102,77 @@ button:disabled {
   font-style: italic;
 }
 
-.bars-off .topbar,
-.bars-off .bottombar {
+/* Press and hold to lock for a performance; the ring fills while held, as it does on the badge that unlocks. */
+.lock-btn {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  color: var(--text);
+  touch-action: none;
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+
+.lock-btn > * {
+  grid-area: 1 / 1;
+}
+
+.lock-btn .lock-ring {
+  width: 44px;
+  height: 44px;
+}
+
+.lock-btn.is-holding .lock-ring circle {
+  stroke-dashoffset: 0;
+  transition: stroke-dashoffset 0.7s linear;
+}
+
+.bars-off:not(.bars-over) .topbar,
+.bars-off:not(.bars-over) .bottombar {
   display: none;
+}
+
+/* ---- Bars over the page ----
+   Bars that hide when you turn float over the page, so showing or hiding them never moves the music.
+   Whatever sits at the top or bottom of the stage steps clear of them by these two heights. */
+.app {
+  position: relative;
+  --over-top: 0px;
+  --over-bottom: 0px;
+}
+
+.bars-over:not(.bars-off) {
+  --over-top: calc(53px + env(safe-area-inset-top));
+  --over-bottom: calc(47px + max(2px, env(safe-area-inset-bottom)));
+}
+
+.bars-over .topbar,
+.bars-over .bottombar {
+  position: absolute;
+  right: 0;
+  left: 0;
+  box-shadow: 0 0 18px var(--shadow);
+  transition:
+    opacity 0.14s ease,
+    visibility 0.14s;
+}
+
+.bars-over .topbar {
+  top: 0;
+}
+
+.bars-over .bottombar {
+  bottom: 0;
+}
+
+.bars-over.bars-off .topbar,
+.bars-over.bars-off .bottombar {
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
 }
 
 /* ---- Drawers ---- */
@@ -1275,7 +1403,7 @@ select {
 /* ---- Jump-link banner and toast ---- */
 .banner {
   position: absolute;
-  top: 10px;
+  top: calc(10px + var(--over-top));
   right: 12px;
   left: 12px;
   z-index: 4;
@@ -1352,6 +1480,30 @@ select {
   }
 }
 
+/* While the metronome runs the dot keeps its time instead: a second pulse at another speed would fight the beat. */
+.tools-btn.is-beating::after {
+  display: none;
+}
+
+.tools-beat {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--blue-soft);
+  animation: beat-hit 0.2s ease-out;
+}
+
+.tools-beat.is-first {
+  background: var(--red);
+}
+
+.tools-beat.is-count-in {
+  background: var(--warn);
+}
+
 .tools-card {
   position: fixed;
   bottom: calc(62px + env(safe-area-inset-bottom));
@@ -1418,22 +1570,96 @@ select {
   display: flex;
   justify-content: center;
   gap: 8px;
-  min-height: 14px;
+  min-height: 16px;
 }
 
 .beat {
-  width: 12px;
-  height: 12px;
+  width: 16px;
+  height: 16px;
   border-radius: 50%;
   background: var(--bar-3);
 }
 
 .beat.is-on {
   background: var(--blue-soft);
+  animation: beat-hit 0.2s ease-out;
 }
 
 .beat-first.is-on {
   background: var(--red);
+}
+
+/* The bar counted in before the pattern starts is told apart by colour as well as by sound. */
+.is-count-in .beat.is-on {
+  background: var(--warn);
+}
+
+/* Each beat lands with a small kick, so it is caught out of the corner of the eye. */
+@keyframes beat-hit {
+  from {
+    transform: scale(1.5);
+    filter: brightness(1.5);
+  }
+}
+
+/* Without motion the lit dot still marks the beat, and blinks once so a bar of one beat can be followed. */
+@keyframes beat-blink {
+  from {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .beat.is-on,
+  .tools-beat {
+    animation: beat-blink 0.09s steps(1, end);
+  }
+}
+
+.tool-start {
+  flex: 1;
+}
+
+/* The beat on its own, where the card was, while the metronome runs with the card closed. */
+.beat-strip {
+  position: fixed;
+  bottom: calc(62px + env(safe-area-inset-bottom));
+  left: max(12px, env(safe-area-inset-left));
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 0 14px 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  background: var(--bar-2);
+  color: var(--muted);
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.5);
+}
+
+.bars-off .beat-strip {
+  bottom: calc(12px + env(safe-area-inset-bottom));
+}
+
+/* A palette along the bottom edge has that strip of the screen: the beat and the card sit above it. */
+.app:has(.palette-bottom) .beat-strip,
+.app:has(.palette-bottom) .tools-card {
+  bottom: calc(124px + env(safe-area-inset-bottom));
+}
+
+.bars-off:has(.palette-bottom) .beat-strip,
+.bars-off:has(.palette-bottom) .tools-card {
+  bottom: calc(76px + env(safe-area-inset-bottom));
+}
+
+.beat-strip .beats {
+  gap: 6px;
+}
+
+.beat-strip .beat {
+  width: 14px;
+  height: 14px;
 }
 
 .tempo {
@@ -2031,7 +2257,7 @@ select {
 
 .face-chip {
   position: absolute;
-  top: 10px;
+  top: calc(10px + var(--over-top));
   right: 12px;
   z-index: 3;
   display: inline-flex;
@@ -2276,7 +2502,7 @@ select {
 /* The controls stay at the bottom right of the screen however the column is scrolled. */
 .scroll-tools {
   position: sticky;
-  bottom: 12px;
+  bottom: calc(12px + var(--over-bottom));
   left: 0;
   z-index: 3;
   display: flex;
@@ -3123,7 +3349,7 @@ select {
 /* ---- First-run picture of the tap zones ---- */
 .gesture-hint {
   position: absolute;
-  inset: 0;
+  inset: var(--over-top) 0 var(--over-bottom);
   z-index: 6;
   display: grid;
   grid-template-columns: 22fr 56fr 22fr;

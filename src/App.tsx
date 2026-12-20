@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AnnotatePalette } from './components/AnnotatePalette';
+import { AnnotatePalette, PaletteHandle } from './components/AnnotatePalette';
 import { BottomBar } from './components/BottomBar';
 import { LibraryPanel } from './components/LibraryPanel';
 import { MarksPanel } from './components/MarksPanel';
@@ -302,6 +302,7 @@ export default function App() {
   const activeId = useStore((s) => s.activeId);
   const annotating = useStore((s) => s.annotating);
   const barsVisible = useStore((s) => s.barsVisible);
+  const autoHideBars = useStore((s) => s.settings.autoHideBars);
   const paletteDock = useStore((s) => s.settings.paletteDock);
   const toolsOpen = useStore((s) => s.toolsOpen);
   const tools = usePresence(toolsOpen);
@@ -436,12 +437,16 @@ export default function App() {
   }, []);
 
   if (!ready) return <div className="app" />;
+  // Bars that come and go float over the page, so showing or hiding them never moves the music.
+  // Bars that are always up take room of their own instead, so they never cover it.
+  const barsOver = !!activeId && autoHideBars;
   // Annotating does not bring the bars back: its palette floats over the page, so the page stays put.
-  const barsOff = !!activeId && !barsVisible && !pendingLink;
+  // Floating bars step aside while annotating, or the top and bottom of the page could not be marked.
+  const barsOff = !!activeId && !pendingLink && (!barsVisible || (barsOver && annotating));
   const lockOn = locked && !!activeId;
 
   return (
-    <div className={`app${barsOff || lockOn ? ' bars-off' : ''}${lockOn ? ' is-locked' : ''}`}>
+    <div className={`app${barsOver ? ' bars-over' : ''}${barsOff || lockOn ? ' bars-off' : ''}${lockOn ? ' is-locked' : ''}`}>
       <TopBar />
       <main className={`stage${annotating && activeId && !lockOn ? ` palette-${paletteDock}` : ''}`} ref={stageRef}>
         {activeId ? <Viewer key={`${activeId}:${rev}`} scoreId={activeId} /> : <Welcome />}
@@ -451,6 +456,7 @@ export default function App() {
         <FaceTurns />
         <GestureHint />
         {annotating && activeId && !lockOn && <AnnotatePalette />}
+        <PaletteHandle />
         {(barsOff || lockOn) && <PageFlash />}
       </main>
       {activeId && <BottomBar />}

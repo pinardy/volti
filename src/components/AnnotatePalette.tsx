@@ -96,7 +96,7 @@ const ERASERS: { mode: EraserMode; label: string }[] = [
 const HINTS: Record<Tool, string> = {
   pen: '',
   highlighter: '',
-  eraser: 'Drag over markings to remove them. Tap a jump link to delete it. Holding the S Pen button erases with any tool.',
+  eraser: 'Drag over markings to remove them. Tap a jump link to delete it. A stylus with a side button or an eraser end erases with any tool: hold the button, or turn the stylus over.',
   shape: 'Drag to draw. Lines and hairpins snap level when nearly straight.',
   select: 'Circle markings to select them, or tap one. Drag to move, pull the round handle to resize. Save as stamp keeps a drawing for reuse.',
   snip: 'Drag a box around bars to copy them, markings included. Then paste them on another page.',
@@ -225,7 +225,10 @@ function Popover({ anchor, dock, onClose, className, label, role, children }: { 
   );
 }
 
-/** Every colour and size for the chosen tool, opened by tapping the tool again or the size button. */
+/**
+ * Every colour and size for the chosen tool, opened by tapping the tool again, the size button,
+ * or the colour in use. A colour chosen here takes that colour's place on the palette.
+ */
 function SizePicker({ tool, onClose }: { tool: SizedTool; onClose(): void }) {
   const size = useStore((s) => s.sizes[tool]);
   // Black ink would vanish on the dark card, so it previews in the text colour.
@@ -286,7 +289,7 @@ function Swatches({ colors, chosen }: { colors: readonly string[]; chosen: strin
   return (
     <>
       {[...colors, ...custom.filter((c) => !colors.includes(c))].map((c) => (
-        <button key={c} className={`swatch${chosen === c ? ' is-on' : ''}`} role="radio" aria-checked={chosen === c} aria-label={COLOR_NAMES[c] ?? `Your colour ${c}`} style={{ '--swatch': c } as React.CSSProperties} onClick={() => useStore.getState().setColor(c)} />
+        <button key={c} className={`swatch${chosen === c ? ' is-on' : ''}`} role="radio" aria-checked={chosen === c} aria-label={COLOR_NAMES[c] ?? `Your colour ${c}`} style={{ '--swatch': c } as React.CSSProperties} onClick={() => useStore.getState().assignColor(c)} />
       ))}
       <label className={`swatch swatch-more${mixed ? ' is-on' : ''}`} aria-label="More colours" data-tip="More colours">
         <input ref={input} type="color" defaultValue={chosen.startsWith('#') && chosen.length === 7 ? chosen : '#3366cc'} />
@@ -499,6 +502,27 @@ function useIdleExit(busy: boolean) {
 }
 
 /**
+ * A small tab at the palette's edge that brings the palette back without drawing, to change tool
+ * before the next mark. Only someone marking with a stylus sees it, and only while the bars are
+ * hidden: with the bars showing, Annotate is right there.
+ */
+export function PaletteHandle() {
+  const wanted = useStore((s) => !!s.activeId && !s.annotating && !s.locked && !s.barsVisible && !s.pendingLink && s.settings.penStarts);
+  const dock = useStore((s) => s.settings.paletteDock);
+  const [penUsed, setPenUsed] = useState(gestures.lastPenAt !== -Infinity);
+  useEffect(() => gestures.onPenDown(() => setPenUsed(true)), []);
+  if (!wanted || !penUsed) return null;
+  return (
+    // Opens as the stylus would: the bars stay hidden, the page stays put, and the palette leaves again by itself.
+    <button className={`palette-handle handle-${dock}`} aria-label="Show the annotation tools" data-tip="Annotation tools" onClick={() => useStore.getState().startQuickInk()}>
+      <span>
+        <Icon name="pen" size={15} />
+      </span>
+    </button>
+  );
+}
+
+/**
  * The annotation tools, floating over the page at whichever edge suits the hand. Nothing on it
  * moves or disappears when the tool changes: what a tool cannot use is only dimmed.
  */
@@ -519,9 +543,10 @@ export function AnnotatePalette() {
   const highlighting = tool === 'highlighter';
   const current = highlighting ? highlightColor : inkColor;
   const coloured = tool !== 'eraser' && tool !== 'link' && tool !== 'select' && tool !== 'snip';
-  // Three colours within reach. A colour chosen from the full set takes the last place while it is in use.
-  const quickColors = (highlighting ? HIGHLIGHT_COLORS : INK_COLORS).slice(0, 3);
-  if (!quickColors.includes(current)) quickColors[2] = current;
+  // Three colours within reach, in places that never move. Each holds whatever colour was last chosen for it from the full set.
+  const quickColors = [...useStore((s) => (highlighting ? s.highlightSlots : s.inkSlots))];
+  // A colour restored from somewhere else shows in the last place while it is in use.
+  if (!quickColors.includes(current)) quickColors[quickColors.length - 1] = current;
 
   // The card that is open, and the button it hangs from.
   const [pop, setPop] = useState<{ kind: 'sizes' | 'more'; anchor: HTMLElement } | null>(null);
@@ -604,9 +629,25 @@ export function AnnotatePalette() {
         </button>
         <span className="palette-rule" />
         <div className="palette-colours" role="radiogroup" aria-label="Colour">
-          {quickColors.map((c, i) => (
-            <button key={i} className={`swatch${coloured && current === c ? ' is-on' : ''}`} role="radio" aria-checked={coloured && current === c} aria-label={COLOR_NAMES[c] ?? `Your colour ${c}`} disabled={!coloured} style={{ '--swatch': c } as React.CSSProperties} onClick={() => setColor(c)} />
-          ))}
+          {quickColors.map((c, i) => {
+            const on = coloured && current === c;
+            const name = COLOR_NAMES[c] ?? `Your colour ${c}`;
+            return (
+              <button
+                key={i}
+                className={`swatch${on ? ' is-on' : ''}`}
+                role="radio"
+                aria-checked={on}
+                aria-label={on ? `${name}. Tap again to change this colour` : name}
+                data-tip={on ? `${name}. Tap again to change` : undefined}
+                aria-expanded={on ? pop?.kind === 'sizes' : undefined}
+                disabled={!coloured}
+                style={{ '--swatch': c } as React.CSSProperties}
+                // Like a tool, the colour you already have opens the full set, and what you choose there goes in this place.
+                onClick={(e) => (on ? toggle('sizes', e.currentTarget) : setColor(c))}
+              />
+            );
+          })}
         </div>
         <button
           className={`size-btn${pop?.kind === 'sizes' ? ' is-on' : ''}`}

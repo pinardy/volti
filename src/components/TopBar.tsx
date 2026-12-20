@@ -191,6 +191,13 @@ function MoreMenu({ onClose, closing }: { onClose(): void; closing: boolean }) {
   );
 }
 
+/** The busy dot on the metronome button, flashed by each beat. It subscribes on its own so a beat does not redraw the whole bar. */
+function ToolsBeat() {
+  const hit = useStore((s) => s.toolsBeat);
+  if (!hit) return null;
+  return <span key={hit.n} className={`tools-beat${hit.countIn ? ' is-count-in' : hit.beat === 0 ? ' is-first' : ''}`} />;
+}
+
 export function TopBar() {
   const tabs = useStore((s) => s.tabs);
   const scores = useStore((s) => s.scores);
@@ -199,6 +206,7 @@ export function TopBar() {
   const panel = useStore((s) => s.panel);
   const toolsOpen = useStore((s) => s.toolsOpen);
   const toolsBusy = useStore((s) => s.toolsBusy);
+  const beating = useStore((s) => s.toolsBeat !== null);
   const { setActive, closeTab, moveTab, setPanel, setAnnotating, setToolsOpen } = useStore.getState();
   const [menuOpen, setMenuOpen] = useState(false);
   const menu = usePresence(menuOpen, 140);
@@ -309,8 +317,9 @@ export function TopBar() {
           <button className={`icon-btn${panel === 'marks' ? ' is-on' : ''}`} aria-label="Bookmarks and jump links" onClick={() => setPanel(panel === 'marks' ? null : 'marks')}>
             <Icon name="bookmark" />
           </button>
-          <button className={`icon-btn tools-btn${toolsOpen ? ' is-on' : ''}${toolsBusy && !toolsOpen ? ' is-busy' : ''}`} aria-label={toolsBusy && !toolsOpen ? 'Metronome and tuner. Still playing' : 'Metronome and tuner'} aria-pressed={toolsOpen} onClick={() => setToolsOpen(!toolsOpen)}>
+          <button className={`icon-btn tools-btn${toolsOpen ? ' is-on' : ''}${toolsBusy && !toolsOpen ? ' is-busy' : ''}${beating && !toolsOpen ? ' is-beating' : ''}`} aria-label={toolsBusy && !toolsOpen ? 'Metronome and tuner. Still playing' : 'Metronome and tuner'} aria-pressed={toolsOpen} onClick={() => setToolsOpen(!toolsOpen)}>
             <Icon name="metronome" />
+            {beating && !toolsOpen && <ToolsBeat />}
           </button>
           <button className="icon-btn" aria-label="View options and export" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}>
             <Icon name="more" />

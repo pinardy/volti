@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import { gestures, scrollBus } from '../gestures';
+import { gestures, scrollBus, underBars } from '../gestures';
 import { pageSize } from '../pdf';
 import { useStore } from '../store';
 import { Icon } from './Icon';
@@ -305,15 +305,17 @@ export function ScrollViewer({ scoreId }: { scoreId: string }) {
 
   // Taps: edges scroll a screen, the middle shows or hides the bars. While annotating,
   // a finger drags the column by hand (the ink layer keeps the browser from scrolling, so the pen can draw).
-  const press = useRef<{ id: number; x: number; y: number; at: number; scroll: number; left: number; moved: boolean; type: string } | null>(null);
+  const press = useRef<{ id: number; x: number; y: number; at: number; scroll: number; left: number; moved: boolean; type: string; size: number } | null>(null);
   const onPointerDown = (e: ReactPointerEvent) => {
     if (gestures.isPalm(e.pointerType)) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
-    press.current = { id: e.pointerId, x: e.clientX, y: e.clientY, at: performance.now(), scroll: ref.current!.scrollTop, left: ref.current!.scrollLeft, moved: false, type: e.pointerType };
+    press.current = { id: e.pointerId, x: e.clientX, y: e.clientY, at: performance.now(), scroll: ref.current!.scrollTop, left: ref.current!.scrollLeft, moved: false, type: e.pointerType, size: Math.max(e.width, e.height) };
   };
   const onPointerMove = (e: ReactPointerEvent) => {
     const p = press.current;
     if (!p || p.id !== e.pointerId) return;
+    // The widest the contact has been. Read while it is down: a lifting finger no longer reports it.
+    p.size = Math.max(p.size, e.width, e.height);
     if (Math.hypot(e.clientX - p.x, e.clientY - p.y) > 10) p.moved = true;
     if (p.moved && p.type === 'touch' && useStore.getState().annotating && !gestures.pinching) {
       ref.current!.scrollTop = p.scroll - (e.clientY - p.y);
@@ -325,36 +327,43 @@ export function ScrollViewer({ scoreId }: { scoreId: string }) {
     press.current = null;
     if (!p || p.id !== e.pointerId || p.moved || performance.now() - p.at > 700 || gestures.consumed.has(e.nativeEvent)) return;
     const s = useStore.getState();
-    if (e.pointerType === 'touch' && s.annotating && s.settings.stylusOnly) return;
+    // While annotating in stylus-only mode only a deliberate fingertip tap counts, so a resting palm cannot scroll the music away.
+    if (e.pointerType === 'touch' && s.annotating && s.settings.stylusOnly && !gestures.isFingertip(p.size, performance.now() - p.at)) return;
     const rect = ref.current!.getBoundingClientRect();
     const f = (e.clientX - rect.left) / rect.width;
     if (f < 0.22) s.turn(-1);
     else if (f > 0.78) s.turn(1);
     else if (s.locked) s.showToast('Performance lock is on. Press and hold the lock button to unlock.');
     else if (!s.annotating && !s.pendingLink) {
-      // A second tap close by zooms in on that spot (or back out); a single tap shows or hides the bars once it is clear no second is coming.
+      // A second tap close by zooms in on that spot (or back out). A single tap shows or hides bars that float over
+      // the page at once; bars that take room wait until it is clear no second tap is coming, or the page would resize under the zoom.
       const fx = e.clientX - rect.left;
       const fy = e.clientY - rect.top;
       const last = middleTap.current;
       window.clearTimeout(last.timer);
       if (last.at && performance.now() - last.at < DOUBLE_TAP_MS && Math.hypot(fx - last.x, fy - last.y) < DOUBLE_TAP_PX) {
-        middleTap.current = { at: 0, x: 0, y: 0, timer: 0 };
+        middleTap.current = { at: 0, x: 0, y: 0, timer: 0, undo: null };
+        // The first tap already showed or hid the bars; a double tap leaves them as they were.
+        if (last.undo !== null) s.setBarsVisible(last.undo);
         zoomTo(zoomRef.current > 1 ? 1 : DOUBLE_TAP_ZOOM, zoomRef.current > 1 ? 0 : fx, fy);
         return;
       }
+      const atOnce = s.settings.autoHideBars && !underBars(e.clientY);
+      if (atOnce) s.setBarsVisible(!s.barsVisible);
       middleTap.current = {
         at: performance.now(),
         x: fx,
         y: fy,
+        undo: atOnce ? s.barsVisible : null,
         timer: window.setTimeout(() => {
           middleTap.current.at = 0;
           const now = useStore.getState();
-          now.setBarsVisible(!now.barsVisible);
+          if (!atOnce) now.setBarsVisible(!now.barsVisible);
         }, DOUBLE_TAP_MS),
       };
     }
   };
-  const middleTap = useRef({ at: 0, x: 0, y: 0, timer: 0 });
+  const middleTap = useRef<{ at: number; x: number; y: number; timer: number; undo: boolean | null }>({ at: 0, x: 0, y: 0, timer: 0, undo: null });
   useEffect(() => () => window.clearTimeout(middleTap.current.timer), []);
 
   const pixelScale = window.devicePixelRatio || 1;

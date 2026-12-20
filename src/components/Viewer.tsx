@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from 'react';
-import { gestures } from '../gestures';
+import { gestures, underBars } from '../gestures';
 import { pageSize } from '../pdf';
 import { useStore } from '../store';
 import type { Crop } from '../types';
@@ -364,7 +364,7 @@ function PagedViewer({ scoreId }: { scoreId: string }) {
       if (rest && e.type !== 'pointercancel' && viewRef.current.zoom > 1) {
         // One finger lifted: the other carries on panning, rather than the page freezing under it.
         const [id, at] = rest;
-        single.current = { id, x: at.x, y: at.y, at: performance.now(), view: viewRef.current, moved: true, px: at.x, py: at.y, samples: [] };
+        single.current = { id, x: at.x, y: at.y, at: performance.now(), view: viewRef.current, moved: true, size: 0, px: at.x, py: at.y, samples: [] };
       } else settle();
     }
     if (touches.current.size === 0) gestures.pinching = false;
@@ -378,6 +378,8 @@ function PagedViewer({ scoreId }: { scoreId: string }) {
     at: number;
     view: View;
     moved: boolean;
+    /** The widest the contact has been. Read while it is down: a lifting finger no longer reports it. */
+    size: number;
     /** Where the pan is measured from: the point where the finger passed the slop, so the page does not jump to catch up. */
     px: number;
     py: number;
@@ -390,12 +392,13 @@ function PagedViewer({ scoreId }: { scoreId: string }) {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     stopAnim();
     suppressTap.current = false;
-    single.current = { id: e.pointerId, x: e.clientX, y: e.clientY, at: performance.now(), view: viewRef.current, moved: false, px: 0, py: 0, samples: [] };
+    single.current = { id: e.pointerId, x: e.clientX, y: e.clientY, at: performance.now(), view: viewRef.current, moved: false, size: Math.max(e.width, e.height), px: 0, py: 0, samples: [] };
   };
 
   const onPointerMove = (e: ReactPointerEvent) => {
     const s = single.current;
     if (!s || s.id !== e.pointerId) return;
+    s.size = Math.max(s.size, e.width, e.height);
     if (!s.moved && Math.hypot(e.clientX - s.x, e.clientY - s.y) > 10) {
       s.moved = true;
       s.px = e.clientX;
@@ -445,9 +448,9 @@ function PagedViewer({ scoreId }: { scoreId: string }) {
     const quick = performance.now() - s.at < 700;
     if (!s.moved) {
       // A tap. (Handled here, not on "click": browsers swallow the click that follows a quick swipe.)
-      // While annotating in stylus-only mode a finger tap does nothing, so a resting palm cannot flip the page.
+      // While annotating in stylus-only mode only a deliberate fingertip tap counts, so a resting palm cannot flip the page.
       const st = useStore.getState();
-      const palmSafe = e.pointerType === 'touch' && st.annotating && st.settings.stylusOnly;
+      const palmSafe = e.pointerType === 'touch' && st.annotating && st.settings.stylusOnly && !gestures.isFingertip(s.size, performance.now() - s.at);
       if (quick && !palmSafe && !suppressTap.current && !gestures.consumed.has(e.nativeEvent)) tap(e.clientX, e.clientY);
       return;
     }
@@ -458,7 +461,7 @@ function PagedViewer({ scoreId }: { scoreId: string }) {
 
   // Taps: left and right edges turn the page, the middle shows or hides the bars.
   // Two quick taps in the middle zoom in on that spot, or back out to the whole page.
-  const middleTap = useRef({ timer: 0, x: 0, y: 0 });
+  const middleTap = useRef<{ timer: number; x: number; y: number; undo: boolean | null }>({ timer: 0, x: 0, y: 0, undo: null });
   useEffect(() => () => window.clearTimeout(middleTap.current.timer), []);
   const tap = (clientX: number, clientY: number) => {
     const rect = frameRef.current!.getBoundingClientRect();
@@ -473,20 +476,26 @@ function PagedViewer({ scoreId }: { scoreId: string }) {
         if (last.timer && Math.hypot(clientX - last.x, clientY - last.y) < DOUBLE_TAP_PX) {
           window.clearTimeout(last.timer);
           last.timer = 0;
+          // The first tap already showed or hid the bars; a double tap leaves them as they were.
+          if (last.undo !== null) s.setBarsVisible(last.undo);
           const x = clientX - rect.left;
           const y = clientY - rect.top;
           animateTo(viewRef.current.zoom > 1 ? HOME : restingOf({ zoom: DOUBLE_TAP_ZOOM, tx: x - x * DOUBLE_TAP_ZOOM, ty: y - y * DOUBLE_TAP_ZOOM }));
           return;
         }
-        // The bars wait a moment for a second tap. Showing them at once would resize the page under the zoom.
+        // Bars that float over the page answer at once. Bars that take room wait a moment for a
+        // second tap: showing them at once would resize the page under the zoom.
         window.clearTimeout(last.timer);
+        const atOnce = s.settings.autoHideBars && !underBars(clientY);
+        if (atOnce) s.setBarsVisible(!s.barsVisible);
         middleTap.current = {
           x: clientX,
           y: clientY,
+          undo: atOnce ? s.barsVisible : null,
           timer: window.setTimeout(() => {
             middleTap.current.timer = 0;
             const now = useStore.getState();
-            now.setBarsVisible(!now.barsVisible);
+            if (!atOnce) now.setBarsVisible(!now.barsVisible);
           }, DOUBLE_TAP_MS),
         };
       }
