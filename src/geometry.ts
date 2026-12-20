@@ -65,6 +65,9 @@ export function textWidth(text: string, size: number) {
 /** Is the point within `radius` of the item? */
 export function hits(item: Item, x: number, y: number, radius: number): boolean {
   if (item.type === 'stroke') {
+    // Most strokes on a page are nowhere near the point: rule those out without walking their points.
+    const b = bounds(item);
+    if (x < b.x0 - radius || x > b.x1 + radius || y < b.y0 - radius || y > b.y1 + radius) return false;
     const p = item.points;
     const reach = radius + item.width / 2;
     if (p.length < 4) return Math.hypot(x - p[0], y - p[1]) <= reach;
@@ -84,7 +87,22 @@ export interface Box {
   y1: number;
 }
 
+/**
+ * The box around each marking, worked out once. A marking is never changed in place (an edit
+ * makes a new one), so its box stays right. Callers must not change the box they are given.
+ */
+const boxes = new WeakMap<Item, Box>();
+
 export function bounds(item: Item): Box {
+  let box = boxes.get(item);
+  if (!box) {
+    box = measure(item);
+    boxes.set(item, box);
+  }
+  return box;
+}
+
+function measure(item: Item): Box {
   if (item.type === 'stroke') {
     let x0 = Infinity;
     let y0 = Infinity;
@@ -109,7 +127,15 @@ export function bounds(item: Item): Box {
 
 export function unionBounds(items: Item[]): Box | null {
   if (!items.length) return null;
-  return items.map(bounds).reduce((a, b) => ({ x0: Math.min(a.x0, b.x0), y0: Math.min(a.y0, b.y0), x1: Math.max(a.x1, b.x1), y1: Math.max(a.y1, b.y1) }));
+  const all = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+  for (const item of items) {
+    const b = bounds(item);
+    all.x0 = Math.min(all.x0, b.x0);
+    all.y0 = Math.min(all.y0, b.y0);
+    all.x1 = Math.max(all.x1, b.x1);
+    all.y1 = Math.max(all.y1, b.y1);
+  }
+  return all;
 }
 
 export function pointInPolygon(x: number, y: number, poly: number[]): boolean {

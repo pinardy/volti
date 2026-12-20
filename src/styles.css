@@ -885,6 +885,12 @@ button:disabled {
   overflow: hidden;
 }
 
+/* Holds the drawn page: a canvas handed over by the page cache, not one React makes. */
+.sheet-canvas {
+  position: absolute;
+  inset: 0;
+}
+
 .sheet canvas {
   display: block;
   width: 100%;

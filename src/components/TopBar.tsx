@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import { exportAnnotatedPdf } from '../exportPdf';
 import { usePresence } from '../presence';
 import { guardScroll, startReorder } from '../reorder';
 import { useStore } from '../store';
@@ -70,6 +69,8 @@ function MoreMenu({ onClose, closing }: { onClose(): void; closing: boolean }) {
     if (!score || exporting) return;
     setExporting(true);
     try {
+      // The exporter, with the PDF-writing library it needs, is fetched when first used.
+      const { exportAnnotatedPdf } = await import('../exportPdf');
       await exportAnnotatedPdf(score, range);
       onClose();
     } catch (error) {

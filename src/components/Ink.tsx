@@ -1,14 +1,42 @@
 import { memo } from 'react';
 import { hasPressure, inkOutline, pathD, polygonD, polylineD } from '../geometry';
 import { STAMP_BY_KIND, stampFontCss, stampStrokeWidth } from '../stamps';
-import type { Item } from '../types';
+import type { Item, StrokeItem } from '../types';
+
+/**
+ * The outline of each stroke, worked out once. A marking is never changed in place (an edit makes
+ * a new one), so the outline stays right for as long as the marking exists.
+ */
+const strokePaths = new WeakMap<StrokeItem, string>();
+
+function strokeD(item: StrokeItem): string {
+  let d = strokePaths.get(item);
+  if (d === undefined) {
+    d = hasPressure(item) ? polygonD(inkOutline(item.points, item.pressure!, item.width)) : item.straight ? polylineD(item.points) : pathD(item.points);
+    strokePaths.set(item, d);
+  }
+  return d;
+}
+
+/** Work out the outlines of a page's strokes ahead of time, a few milliseconds at a go, so the page can appear at once when turned to. */
+export function warmInk(items: Item[]) {
+  let i = 0;
+  const step = () => {
+    const until = performance.now() + 6;
+    for (; i < items.length && performance.now() < until; i++) {
+      const item = items[i];
+      if (item.type === 'stroke') strokeD(item);
+    }
+    if (i < items.length) setTimeout(step, 16);
+  };
+  if (items.length) setTimeout(step, 0);
+}
 
 /** One marking, drawn in page points. */
 export const ItemView = memo(function ItemView({ item }: { item: Item }) {
   if (item.type === 'stroke') {
-    if (hasPressure(item)) return <path d={polygonD(inkOutline(item.points, item.pressure!, item.width))} fill={item.color} />;
-    const d = item.straight ? polylineD(item.points) : pathD(item.points);
-    return <path d={d} fill="none" stroke={item.color} strokeWidth={item.width} strokeLinecap="round" strokeLinejoin="round" />;
+    if (hasPressure(item)) return <path d={strokeD(item)} fill={item.color} />;
+    return <path d={strokeD(item)} fill="none" stroke={item.color} strokeWidth={item.width} strokeLinecap="round" strokeLinejoin="round" />;
   }
   if (item.type === 'image') {
     return <image href={item.src} x={item.x} y={item.y} width={item.w} height={item.h} preserveAspectRatio="none" />;

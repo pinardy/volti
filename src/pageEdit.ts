@@ -1,4 +1,4 @@
-import { PDFDocument, degrees, type PDFPage } from 'pdf-lib';
+import type { PDFDocument, PDFPage } from 'pdf-lib';
 import * as db from './db';
 import { rotateItem, rotatePoint } from './geometry';
 import { layersOf, layerOf, uid, type Bookmark, type Crop, type Item, type JumpLink, type Layer, type Score } from './types';
@@ -34,6 +34,7 @@ interface Built {
 }
 
 async function build(pages: PlanPage[], scoreId: string, scores: Record<string, Score>, sources: Map<string, PDFDocument>): Promise<Built> {
+  const { PDFDocument, degrees } = await import('pdf-lib');
   const out = await PDFDocument.create();
   const itemsBySrc = new Map<string, Map<number, Item[]>>();
   const records: Built['records'] = [];
@@ -111,6 +112,8 @@ export async function applyPageEdits(score: Score, plan: PlanPage[], scores: Rec
   const moved = plan.filter((p) => p.out);
   if (!keep.length) throw new Error('Keep at least one page in this score.');
 
+  // pdf-lib is large and only needed here, so it is fetched when first used rather than when the app starts.
+  const { PDFDocument } = await import('pdf-lib');
   const sources = new Map<string, PDFDocument>();
   for (const src of new Set(plan.map((p) => p.src).filter(Boolean) as string[])) {
     const bytes = await db.getFile(src);

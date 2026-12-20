@@ -1,4 +1,3 @@
-import { PDFDocument } from 'pdf-lib';
 
 /** Corners in image pixels: top-left, top-right, bottom-right, bottom-left (x, y each). */
 export type Quad = [number, number, number, number, number, number, number, number];
@@ -250,6 +249,8 @@ export function clean(canvas: HTMLCanvasElement) {
 
 /** Bundle scanned pages into one PDF, each page A4 wide. */
 export async function pagesToPdf(pages: { jpeg: Blob; w: number; h: number }[]): Promise<Uint8Array> {
+  // pdf-lib is large and only needed here, so it is fetched when first used rather than when the app starts.
+  const { PDFDocument } = await import('pdf-lib');
   const pdf = await PDFDocument.create();
   for (const p of pages) {
     const image = await pdf.embedJpg(new Uint8Array(await p.jpeg.arrayBuffer()));

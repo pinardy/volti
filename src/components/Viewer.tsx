@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from 'react';
 import { gestures, underBars } from '../gestures';
+import { drawAhead, type PageSpec } from '../pageCache';
 import { pageSize } from '../pdf';
-import { useStore } from '../store';
-import type { Crop } from '../types';
+import { pageKey, turned, useStore } from '../store';
+import type { Crop, Position } from '../types';
+import { warmInk } from './Ink';
 import { PageView } from './PageView';
 import { ScrollViewer } from './ScrollViewer';
 
@@ -91,6 +93,7 @@ function PagedViewer({ scoreId }: { scoreId: string }) {
   const score = useStore((s) => s.scores[scoreId]);
   const position = useStore((s) => s.positions[scoreId]) ?? { page: 1, half: false };
   const twoPages = useStore((s) => s.settings.twoPages);
+  const halfTurns = useStore((s) => s.settings.halfTurns);
   const paper = useStore((s) => s.settings.paper);
   const locked = useStore((s) => s.locked);
   const cropOf = (p: number) => score.pageCrops?.[p] ?? score.crop ?? NO_CROP;
@@ -155,8 +158,10 @@ function PagedViewer({ scoreId }: { scoreId: string }) {
   const left = spread ? page - ((page - 1) % 2) : page;
   const half = !spread && position.half && page < count;
   const shown = spread ? [left, left + 1].filter((p) => p <= count) : [page];
-  // Sizes for what is on screen plus the next page, so a turn never waits.
-  const needed = [...new Set([...shown, Math.min(count, shown[shown.length - 1] + 1)])];
+  // Sizes for what is on screen plus what a turn either way would show, so those pages can be drawn ahead.
+  const reach = spread ? 2 : 1;
+  const needed: number[] = [];
+  for (let p = Math.max(1, shown[0] - reach); p <= Math.min(count, shown[shown.length - 1] + reach); p++) needed.push(p);
   const { sizes, failed } = usePageSizes(scoreId, needed);
 
   // ---- Moving the page.
@@ -525,7 +530,8 @@ function PagedViewer({ scoreId }: { scoreId: string }) {
   };
 
   const slot = spread ? box.w / 2 : box.w;
-  const pixelScale = (window.devicePixelRatio || 1) * zoomStep;
+  const dpr = window.devicePixelRatio || 1;
+  const pixelScale = dpr * zoomStep;
   const fit = (p: number) => {
     const size = sizes[p];
     if (!size || !box.w) return null;
@@ -535,6 +541,46 @@ function PagedViewer({ scoreId }: { scoreId: string }) {
     const scale = Math.min(slot / cw, box.h / ch);
     return { size, scale, width: cw * scale, height: ch * scale };
   };
+
+  /** The pages a position puts on screen, each at the size it is drawn there. */
+  const pagesAt = (at: Position): { page: number; size: { w: number; h: number }; scale: number }[] => {
+    const p = Math.min(at.page, count);
+    if (spread) {
+      const first = p - ((p - 1) % 2);
+      return [first, first + 1].flatMap((n) => {
+        const fitted = n <= count && fit(n);
+        return fitted ? [{ page: n, size: fitted.size, scale: fitted.scale }] : [];
+      });
+    }
+    const current = fit(p);
+    if (!current) return [];
+    const pages = [{ page: p, size: current.size, scale: current.scale }];
+    // Half-page turn: the next page shows through at the width of this one.
+    const next = sizes[p + 1];
+    if (at.half && p < count && next) pages.push({ page: p + 1, size: next, scale: current.scale * (current.size.w / next.w) });
+    return pages;
+  };
+
+  // Draw the pages a turn would show before it happens, so the turn itself is instant.
+  // Forward first, as the likelier turn. Not while zoomed in: those pages are too large to keep.
+  useEffect(() => {
+    if (!box.w || zoomStep !== 1) return;
+    const withdraw: (() => void)[] = [];
+    for (const dir of [1, -1] as const) {
+      const to = turned({ page, half }, dir, count, spread, halfTurns);
+      for (const next of to ? pagesAt(to) : []) {
+        const spec: PageSpec = { scoreId, page: next.page, pt: next.size, width: next.size.w * next.scale, pixelScale: dpr };
+        withdraw.push(drawAhead(spec, dir === 1));
+        // Its markings too, so the page arrives with them on it.
+        void useStore
+          .getState()
+          .loadItems(scoreId, next.page)
+          .then(() => warmInk(useStore.getState().items[pageKey(scoreId, next.page)] ?? []));
+      }
+    }
+    return () => withdraw.forEach((stop) => stop());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scoreId, page, half, count, spread, halfTurns, box.w, box.h, sizes, score.crop, score.pageCrops, zoomStep, dpr]);
 
   return (
     <div
@@ -555,14 +601,14 @@ function PagedViewer({ scoreId }: { scoreId: string }) {
         {half
           ? (() => {
               const current = fit(page);
-              const next = sizes[page + 1];
+              const [, next] = pagesAt({ page, half });
               if (!current) return null;
               return (
                 <div className="leaf" style={{ width: current.width, height: current.height }}>
                   <CroppedPage scoreId={scoreId} page={page} pt={current.size} scale={current.scale} crop={cropOf(page)} pixelScale={pixelScale} />
                   {next && (
                     <div className="leaf-next">
-                      <CroppedPage scoreId={scoreId} page={page + 1} pt={next} scale={current.scale * (current.size.w / next.w)} crop={cropOf(page + 1)} pixelScale={pixelScale} />
+                      <CroppedPage scoreId={scoreId} page={next.page} pt={next.size} scale={next.scale} crop={cropOf(next.page)} pixelScale={pixelScale} />
                     </div>
                   )}
                   <div className="leaf-rule" />
