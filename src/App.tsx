@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AnnotatePalette } from './components/AnnotatePalette';
+import { AnnotatePalette, PaletteHandle } from './components/AnnotatePalette';
 import { BottomBar } from './components/BottomBar';
 import { LibraryPanel } from './components/LibraryPanel';
 import { MarksPanel } from './components/MarksPanel';
@@ -451,6 +451,7 @@ export default function App() {
         <FaceTurns />
         <GestureHint />
         {annotating && activeId && !lockOn && <AnnotatePalette />}
+        <PaletteHandle />
         {(barsOff || lockOn) && <PageFlash />}
       </main>
       {activeId && <BottomBar />}

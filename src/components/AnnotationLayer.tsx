@@ -37,7 +37,7 @@ interface Props {
   cssScale: number;
 }
 
-/** True when the S Pen's side button (or a stylus eraser end) is held. */
+/** True when the stylus side button is held, or the stylus is turned over to its eraser end. */
 const penEraserButton = (e: { pointerType: string; buttons: number }) => e.pointerType === 'pen' && (e.buttons & 2 || e.buttons & 32) !== 0;
 
 /** Copy a rectangle of the printed page as a sharp picture. */

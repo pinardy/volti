@@ -412,6 +412,66 @@ button:disabled {
   display: none;
 }
 
+/* The tab that brings the palette back. Small and faint, so it takes little of the page and of the taps that turn it. */
+.palette-handle {
+  position: absolute;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 30px;
+  color: var(--text);
+  animation: fade-in 0.3s ease;
+}
+
+.palette-handle span {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 20px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--glass-2);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+  opacity: 0.6;
+  transition: opacity 0.12s ease;
+}
+
+.palette-handle:active span {
+  opacity: 1;
+}
+
+.handle-bottom {
+  bottom: env(safe-area-inset-bottom);
+  left: calc(50% - 32px);
+}
+
+.handle-left,
+.handle-right {
+  top: calc(50% - 32px);
+  width: 30px;
+  height: 64px;
+}
+
+.handle-left span,
+.handle-right span {
+  width: 20px;
+  height: 46px;
+}
+
+.handle-left {
+  left: env(safe-area-inset-left);
+}
+
+.handle-right {
+  right: env(safe-area-inset-right);
+}
+
+/* The page number shown at a turn clears the tab below it. */
+.handle-bottom ~ .page-flash {
+  bottom: calc(34px + env(safe-area-inset-bottom));
+}
+
 /* What the chosen tool offers, against the palette on the side that faces the page. */
 .palette-side {
   display: flex;
