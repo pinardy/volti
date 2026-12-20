@@ -40,10 +40,69 @@ export function loadDoc(scoreId: string): Promise<PdfDoc> {
 
 export const isDocOpen = (scoreId: string) => docs.has(scoreId);
 
+const closeListeners = new Set<(scoreId: string) => void>();
+
+/** Hear when a score's PDF is closed or replaced, so anything drawn from it can be thrown away. */
+export function onDocClosed(listener: (scoreId: string) => void) {
+  closeListeners.add(listener);
+  return () => void closeListeners.delete(listener);
+}
+
 export function releaseDoc(scoreId: string) {
   const doc = docs.get(scoreId);
   docs.delete(scoreId);
+  for (const key of [...touched]) if (key.startsWith(`${scoreId}:`)) touched.delete(key);
+  closeListeners.forEach((listener) => listener(scoreId));
   doc?.then((d) => d.loadingTask.destroy()).catch(() => {});
+}
+
+/**
+ * PDF.js keeps what it decoded for a page (for a scan, the whole picture at full size, tens of
+ * megabytes) until told to let go. Left alone, memory grows with every page visited until the
+ * tablet closes the app. So a page's data is kept only while something holds the page, such as
+ * the viewer showing it, and is dropped shortly after the last holder lets go.
+ */
+const holds = new Map<string, number>();
+/** Pages PDF.js may be keeping data for. */
+const touched = new Set<string>();
+let sweepTimer = 0;
+const SWEEP_MS = 500;
+
+function sweep() {
+  sweepTimer = 0;
+  for (const key of [...touched]) {
+    if (holds.has(key)) continue;
+    touched.delete(key);
+    const at = key.lastIndexOf(':');
+    const scoreId = key.slice(0, at);
+    docs
+      .get(scoreId)
+      ?.then((doc) => doc.getPage(Number(key.slice(at + 1))))
+      // If the page is being drawn right now, PDF.js lets go by itself once that is done.
+      .then((page) => void (holds.has(key) || page.cleanup()))
+      .catch(() => {});
+  }
+}
+
+/** A page was drawn: let PDF.js drop what it decoded for it, unless the page is held. */
+export function pageDrawn(scoreId: string, pageNumber: number) {
+  touched.add(`${scoreId}:${pageNumber}`);
+  sweepTimer ||= window.setTimeout(sweep, SWEEP_MS);
+}
+
+/** Keep a page's decoded data (so drawing it again, sharper, is quick) until the returned function is called. */
+export function holdPage(scoreId: string, pageNumber: number): () => void {
+  const key = `${scoreId}:${pageNumber}`;
+  holds.set(key, (holds.get(key) ?? 0) + 1);
+  let held = true;
+  return () => {
+    if (!held) return;
+    held = false;
+    const left = holds.get(key)! - 1;
+    if (left) holds.set(key, left);
+    else holds.delete(key);
+    pageDrawn(scoreId, pageNumber);
+  };
 }
 
 /** Page count and the PDF's own title and author, for a file that is about to be imported; throws if it is not a readable PDF. */
@@ -89,7 +148,11 @@ export async function renderPageToCanvas(scoreId: string, pageNumber: number, wi
   const canvas = document.createElement('canvas');
   canvas.width = Math.round(viewport.width);
   canvas.height = Math.round(viewport.height);
-  await page.render({ canvas, viewport }).promise;
+  try {
+    await page.render({ canvas, viewport }).promise;
+  } finally {
+    pageDrawn(scoreId, pageNumber);
+  }
   return canvas;
 }
 

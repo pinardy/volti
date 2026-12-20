@@ -29,7 +29,12 @@ export function ScrollViewer({ scoreId }: { scoreId: string }) {
   const flash = useStore((s) => s.flash);
   const ref = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState({ w: 0, h: 0 });
+  const boxRef = useRef(box);
+  boxRef.current = box;
+  // Where the column was scrolled to when the pages to draw were last worked out.
   const [top, setTop] = useState(0);
+  const topRef = useRef(top);
+  topRef.current = top;
   const [sizes, setSizes] = useState<Record<number, { w: number; h: number }>>({});
   const [playing, setPlaying] = useState(false);
   const reported = useRef(position.page);
@@ -95,9 +100,19 @@ export function ScrollViewer({ scoreId }: { scoreId: string }) {
     return hit?.page ?? count;
   };
 
+  /** The pages to keep drawn when scrolled to `y`: those on screen, a screen behind and two ahead. */
+  const pagesNear = (y: number, pages = layoutRef.current, h = boxRef.current.h) => pages.filter((l) => l.top + l.height > y - h && l.top < y + h * 2);
+
   const onScroll = () => {
     const el = ref.current!;
-    setTop(el.scrollTop);
+    // Scrolling fires every frame, but the pages to draw change only every screenful or so:
+    // redraw the column only then, and leave the scrolling itself to the browser.
+    const now = pagesNear(el.scrollTop);
+    const before = pagesNear(topRef.current);
+    if (now.length !== before.length || now[0] !== before[0]) {
+      topRef.current = el.scrollTop;
+      setTop(el.scrollTop);
+    }
     const page = pageAt(el.scrollTop);
     if (page !== reported.current) {
       reported.current = page;
@@ -132,6 +147,12 @@ export function ScrollViewer({ scoreId }: { scoreId: string }) {
     el.scrollTop = a.py - a.fy;
     setTop(el.scrollTop);
   }, [zoom]);
+
+  // When the column is laid out afresh (page sizes arrive, the screen turns), work out the pages to draw from where it really is.
+  useLayoutEffect(() => {
+    const el = ref.current!;
+    if (el.scrollTop !== topRef.current) setTop(el.scrollTop);
+  }, [layout, box.h]);
 
   // Two-finger pinch, and Ctrl + wheel (which is also a trackpad pinch). While the fingers move the
   // column is only scaled as a picture; it is laid out and redrawn sharp once, when they lift.
@@ -367,7 +388,7 @@ export function ScrollViewer({ scoreId }: { scoreId: string }) {
   useEffect(() => () => window.clearTimeout(middleTap.current.timer), []);
 
   const pixelScale = window.devicePixelRatio || 1;
-  const visible = layout.filter((l) => l.top + l.height > top - box.h && l.top < top + box.h * 2);
+  const visible = pagesNear(top, layout, box.h);
 
   return (
     <div className={`viewer scroller paper-${paper}${annotating ? ' is-annotating' : ''}${zoom > 1 ? ' is-zoomed' : ''}`} ref={ref} onScroll={onScroll} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={() => (press.current = null)}>

@@ -15,15 +15,38 @@ const thumbs = new Map<string, string>();
 
 export const cachedThumbnail = (scoreId: string, page: number, rev = 0) => thumbs.get(`${scoreId}:${rev}:${page}`);
 
-export async function thumbnail(scoreId: string, page: number, rev = 0): Promise<string> {
+/** Thumbnails being drawn, so a page asked for twice is drawn once. */
+const drawing = new Map<string, Promise<string>>();
+// Two at a time: the overview asks for a screenful at once, and a scanned page takes tens of megabytes to decode.
+let busy = 0;
+const waiting: (() => void)[] = [];
+
+export function thumbnail(scoreId: string, page: number, rev = 0): Promise<string> {
   const key = `${scoreId}:${rev}:${page}`;
   const cached = thumbs.get(key);
-  if (cached) return cached;
-  const canvas = await renderPageToCanvas(scoreId, page, 260);
-  const url = canvas.toDataURL('image/jpeg', 0.82);
-  canvas.width = canvas.height = 0;
-  thumbs.set(key, url);
-  return url;
+  if (cached) return Promise.resolve(cached);
+  let job = drawing.get(key);
+  if (!job) {
+    job = (async () => {
+      if (busy >= 2) await new Promise<void>((go) => waiting.push(go));
+      else busy++;
+      try {
+        const canvas = await renderPageToCanvas(scoreId, page, 260);
+        const url = canvas.toDataURL('image/jpeg', 0.82);
+        canvas.width = canvas.height = 0;
+        thumbs.set(key, url);
+        return url;
+      } finally {
+        drawing.delete(key);
+        // Hand this place straight to the next in line, if there is one.
+        const next = waiting.shift();
+        if (next) next();
+        else busy--;
+      }
+    })();
+    drawing.set(key, job);
+  }
+  return job;
 }
 
 const NO_ITEMS: Item[] = [];

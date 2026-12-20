@@ -5,7 +5,7 @@ import { Cover } from './Cover';
 import { pickPdfs } from '../files';
 import { useStore } from '../store';
 import type { LibrarySort, Score, Setlist } from '../types';
-import { backUpLibrary, openBackup, type OpenedBackup, type RestoreMode } from '../backup';
+import type { OpenedBackup, RestoreMode } from '../backup';
 import { pickFile } from '../files';
 import { Icon } from './Icon';
 
@@ -695,6 +695,7 @@ function BackupRow() {
           onClick={async () => {
             setBusy('backup');
             try {
+              const { backUpLibrary } = await import('../backup');
               const { count, saved } = await backUpLibrary();
               if (saved) {
                 markBackedUp();
@@ -718,6 +719,7 @@ function BackupRow() {
             if (!file) return;
             setBusy('restore');
             try {
+              const { openBackup } = await import('../backup');
               const backup = await openBackup(file);
               setBusy(null);
               if (backup.overlap) setAsking(backup);

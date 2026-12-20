@@ -11,7 +11,7 @@ const NO_ITEMS: Item[] = [];
 const NO_LINKS: JumpLink[] = [];
 
 type Gesture =
-  | { kind: 'draw'; pointerId: number; points: number[]; pressure: number[] | null }
+  | { kind: 'draw'; pointerId: number; points: number[]; pressure: number[] | null; width: number }
   /** byButton: started by holding the stylus side button, so letting go of it goes back to drawing. */
   | { kind: 'erase'; pointerId: number; part: boolean; working: Item[]; changed: boolean; byButton: boolean }
   | { kind: 'shape'; pointerId: number; x0: number; y0: number; points: number[] }
@@ -134,15 +134,27 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
     const p = toPage(e);
     const highlighter = tool === 'highlighter';
     const pressured = !highlighter && e.pointerType === 'pen';
+    const width = highlighter ? HIGHLIGHT_WIDTHS[s.sizes.highlighter] : PEN_WIDTHS[s.sizes.pen];
     setLive({
       tool,
       color: highlighter ? s.highlightColor : s.inkColor,
-      width: (highlighter ? HIGHLIGHT_WIDTHS[s.sizes.highlighter] : PEN_WIDTHS[s.sizes.pen]),
+      width,
       filled: pressured,
       d: '',
     });
-    return { kind: 'draw', pointerId: e.pointerId, points: [p.x, p.y], pressure: pressured ? [Math.max(0.05, e.pressure || 0.5)] : null };
+    return { kind: 'draw', pointerId: e.pointerId, points: [p.x, p.y], pressure: pressured ? [Math.max(0.05, e.pressure || 0.5)] : null, width };
   };
+
+  // The line being drawn is redrawn once a frame, however many times the stylus reports in between:
+  // working out its outline again for every report would be several times the work for nothing more on screen.
+  const liveFrame = useRef(0);
+  const paintLive = () => {
+    liveFrame.current = 0;
+    const g = gesture.current;
+    if (g?.kind !== 'draw') return;
+    liveRef.current?.setAttribute('d', g.pressure ? polygonD(inkOutline(g.points, g.pressure, g.width)) : pathD(g.points));
+  };
+  useEffect(() => () => cancelAnimationFrame(liveFrame.current), []);
 
   const startErase = (e: { pointerId: number; clientX: number; clientY: number }, byButton: boolean): Gesture => {
     const g: Gesture = { kind: 'erase', pointerId: e.pointerId, part: useStore.getState().eraserMode === 'part', working: itemsRef.current, changed: false, byButton };
@@ -380,15 +392,20 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
     }
     if (g.kind === 'draw') {
       const events = e.nativeEvent.getCoalescedEvents?.() ?? [];
+      // Measure the page once for all of them.
+      const rect = svgRef.current!.getBoundingClientRect();
+      const kx = pt.w / rect.width;
+      const ky = pt.h / rect.height;
       for (const ev of events.length ? events : [e.nativeEvent]) {
-        const p = toPage(ev);
+        const x = (ev.clientX - rect.left) * kx;
+        const y = (ev.clientY - rect.top) * ky;
         const n = g.points.length;
-        if (Math.hypot(p.x - g.points[n - 2], p.y - g.points[n - 1]) > 0.35) {
-          g.points.push(p.x, p.y);
+        if (Math.hypot(x - g.points[n - 2], y - g.points[n - 1]) > 0.35) {
+          g.points.push(x, y);
           g.pressure?.push(Math.max(0.05, ev.pressure || 0.5));
         }
       }
-      if (live) liveRef.current?.setAttribute('d', g.pressure ? polygonD(inkOutline(g.points, g.pressure, live.width)) : pathD(g.points));
+      liveFrame.current ||= requestAnimationFrame(paintLive);
       return;
     }
     if (g.kind === 'erase') return eraseAt(g, e);

@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import * as db from './db';
 import { scrollBus } from './gestures';
-import { forgetDoc, inspectPdf, releaseDoc } from './pdf';
+import { forgetDoc, inspectPdf, loadDoc, releaseDoc } from './pdf';
 import { forgetCover } from './covers';
 import { STAMP_BY_KIND } from './stamps';
 import { DEFAULT_LAYER, layersOf, uid, type CustomStamp, type Layer, type Bookmark, type EraserMode, type Item, type JumpLink, type PagePoint, type Position, type Score, type Setlist, type Settings, type ShapeKind, type Tool } from './types';
@@ -76,6 +76,30 @@ function moved<T>(list: T[], from: number, to: number): T[] {
 }
 
 export const pageKey = (scoreId: string, page: number) => `${scoreId}:${page}`;
+
+/**
+ * Where a page turn lands within a score, or null at its first or last page (where the turn
+ * carries on into the next tab instead). The viewer uses this too, to draw those pages ahead of the turn.
+ */
+export function turned(pos: Position, dir: 1 | -1, count: number, spread: boolean, halfTurns: boolean): Position | null {
+  const at = (page: number, half = false) => ({ page, half });
+  if (spread) {
+    const target = pos.page - ((pos.page - 1) % 2) + dir * 2;
+    return target >= 1 && target <= count ? at(target) : null;
+  }
+  if (halfTurns) {
+    if (dir === 1) {
+      if (pos.half) return at(pos.page + 1);
+      if (pos.page < count) return at(pos.page, true);
+    } else {
+      if (pos.half) return at(pos.page);
+      if (pos.page > 1) return at(pos.page - 1, true);
+    }
+    return null;
+  }
+  const target = pos.page + dir;
+  return target >= 1 && target <= count ? at(target) : null;
+}
 
 export interface ToastAction {
   label: string;
@@ -395,6 +419,8 @@ export const useStore = create<State>((set, get) => {
       const scores = Object.fromEntries(scoreList.map((s) => [s.id, s]));
       const tabs = (session?.tabs ?? []).filter((id) => scores[id]);
       const activeId = session?.activeId && tabs.includes(session.activeId) ? session.activeId : (tabs[0] ?? null);
+      // Start opening the score on the stand now, while the screen is being put together, rather than after.
+      if (activeId) void loadDoc(activeId).catch(() => {});
       const positions = Object.fromEntries(scoreList.map((s) => [s.id, { page: s.lastPage || 1, half: false }]));
       set({ ready: true, scores, setlists, tabs, activeId, positions, settings: { ...DEFAULT_SETTINGS, ...settings }, customStamps: customStamps ?? [] });
       set({ lastBackupAt: lastBackupAt ?? null, backupSnoozedUntil: backupSnoozedUntil ?? 0, gestureHintSeen: !!gestureHintSeen });
@@ -498,34 +524,16 @@ export const useStore = create<State>((set, get) => {
     },
 
     turn(dir, keepBars) {
-      const { activeId, scores, positions, spread, settings, tabs } = get();
+      const { activeId, scores, positions, spread, settings } = get();
       if (!activeId) return;
       // A mark made in passing is finished once the music moves on.
       if (!get().pendingLink) get().endQuickInk();
       if (!keepBars && settings.autoHideBars && get().barsVisible && !get().annotating && !get().pendingLink) set({ barsVisible: false });
       if (settings.layout === 'scroll') return scrollBus.emit(dir);
-      const count = scores[activeId].pageCount;
-      const pos = positions[activeId] ?? { page: 1, half: false };
-      const show = (page: number, half = false) => get().setPosition(activeId, { page, half });
-
-      if (spread) {
-        const target = pos.page - ((pos.page - 1) % 2) + dir * 2;
-        if (target >= 1 && target <= count) return show(target);
-      } else if (settings.halfTurns) {
-        if (dir === 1) {
-          if (pos.half) return show(pos.page + 1);
-          if (pos.page < count) return show(pos.page, true);
-        } else {
-          if (pos.half) return show(pos.page);
-          if (pos.page > 1) return show(pos.page - 1, true);
-        }
-      } else {
-        const target = pos.page + dir;
-        if (target >= 1 && target <= count) return show(target);
-      }
+      const to = turned(positions[activeId] ?? { page: 1, half: false }, dir, scores[activeId].pageCount, spread, settings.halfTurns);
+      if (to) return get().setPosition(activeId, to);
 
       // At the first or last page: carry on into the neighbouring tab.
-      void tabs;
       get().continueTab(dir);
     },
 
