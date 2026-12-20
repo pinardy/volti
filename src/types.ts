@@ -136,6 +136,8 @@ export interface Score {
   /** The metronome's tempo and beats in a bar for this score, once it has been set. */
   tempo?: number;
   beats?: number;
+  /** How many clicks the metronome gives each beat in this score: 2 for eighths, 3 for triplets, 4 for sixteenths. */
+  subdivision?: number;
   /**
    * Stamps and text on this score are drawn at this multiple of their saved size, so they
    * can be matched to how big the printed music is. Absent means 1.
@@ -175,6 +177,12 @@ export interface Settings {
   penStarts: boolean;
   /** Which edge of the page the annotation palette sits on. */
   paletteDock: PaletteDock;
+  /** The A the tuner and the drone are tuned to, in Hz. */
+  tuningA: number;
+  /** The metronome counts one bar in before its pattern starts. */
+  countIn: boolean;
+  /** The metronome shows the beat without sounding it, for use in a rehearsal. */
+  silentBeat: boolean;
 }
 
 export type PaletteDock = 'bottom' | 'left' | 'right';
