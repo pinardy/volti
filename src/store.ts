@@ -41,7 +41,7 @@ function withRecentStamp(recent: string[], kind: string): string[] {
   return recent.map((r, i) => (i === oldest ? kind : r));
 }
 
-const DEFAULT_SETTINGS: Settings = { twoPages: true, halfTurns: false, continueTabs: true, stylusOnly: true, paper: 'white', layout: 'pages', theme: 'dark', autoHideBars: true, penStarts: true, paletteDock: 'bottom', librarySort: 'name' };
+const DEFAULT_SETTINGS: Settings = { twoPages: true, halfTurns: false, continueTabs: true, stylusOnly: true, paper: 'white', layout: 'pages', theme: 'dark', autoHideBars: true, penStarts: true, paletteDock: 'bottom', librarySort: 'name', tuningA: 440, countIn: false, silentBeat: false };
 
 let stylusHints = 0;
 
@@ -119,6 +119,8 @@ export interface State {
   folders: string[];
   /** The metronome or drone is sounding, so the practice tools stay alive while their card is closed. */
   toolsBusy: boolean;
+  /** The beat the running metronome is on, for showing it outside the card. Null while it is stopped. */
+  toolsBeat: { n: number; beat: number; beats: number; countIn: boolean } | null;
   tabs: string[];
   activeId: string | null;
   positions: Record<string, Position>;
@@ -193,7 +195,7 @@ export interface State {
   setSpread(spread: boolean): void;
   updateSettings(patch: Partial<Settings>): void;
   renameScore(id: string, name: string): void;
-  updateScore(id: string, patch: Partial<Pick<Score, 'name' | 'composer' | 'tags' | 'crop' | 'pageCrops' | 'scrollSpeed' | 'markScale' | 'tempo' | 'beats'>>): void;
+  updateScore(id: string, patch: Partial<Pick<Score, 'name' | 'composer' | 'tags' | 'crop' | 'pageCrops' | 'scrollSpeed' | 'markScale' | 'tempo' | 'beats' | 'subdivision'>>): void;
   /** Carry on into the neighbouring tab (at the end or start of a score). */
   continueTab(dir: 1 | -1): void;
   /** The setlist being played, in its own order, so a piece listed twice comes round again. */
@@ -248,6 +250,7 @@ export interface State {
   /** Delete a folder. Its scores stay in the library. */
   deleteFolder(name: string): void;
   setToolsBusy(busy: boolean): void;
+  setToolsBeat(beat: { n: number; beat: number; beats: number; countIn: boolean } | null): void;
   renameSetlist(id: string, name: string): void;
   removeSetlist(id: string): void;
   addToSetlist(id: string, scoreId: string): void;
@@ -353,10 +356,11 @@ export const useStore = create<State>((set, get) => {
       get().assignColor(c);
     },
     sizes: { pen: MEDIUM, highlighter: MEDIUM, eraser: MEDIUM, shape: MEDIUM, text: MEDIUM, stamp: MEDIUM },
-    stampKind: 'downbow',
+    stampKind: STARTER_STAMPS[0],
     panel: null,
     toolsOpen: false,
     toolsBusy: false,
+    toolsBeat: null,
     folders: [],
     barsVisible: true,
     pendingLink: null,
@@ -925,6 +929,9 @@ export const useStore = create<State>((set, get) => {
     },
     setToolsBusy(toolsBusy) {
       if (get().toolsBusy !== toolsBusy) set({ toolsBusy });
+    },
+    setToolsBeat(toolsBeat) {
+      set({ toolsBeat });
     },
     createSetlist(name) {
       const setlist: Setlist = { id: uid(), name: name.trim() || 'Untitled setlist', scoreIds: [] };

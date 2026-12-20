@@ -1440,6 +1440,30 @@ select {
   }
 }
 
+/* While the metronome runs the dot keeps its time instead: a second pulse at another speed would fight the beat. */
+.tools-btn.is-beating::after {
+  display: none;
+}
+
+.tools-beat {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--blue-soft);
+  animation: beat-hit 0.2s ease-out;
+}
+
+.tools-beat.is-first {
+  background: var(--red);
+}
+
+.tools-beat.is-count-in {
+  background: var(--warn);
+}
+
 .tools-card {
   position: fixed;
   bottom: calc(62px + env(safe-area-inset-bottom));
@@ -1506,22 +1530,85 @@ select {
   display: flex;
   justify-content: center;
   gap: 8px;
-  min-height: 14px;
+  min-height: 16px;
 }
 
 .beat {
-  width: 12px;
-  height: 12px;
+  width: 16px;
+  height: 16px;
   border-radius: 50%;
   background: var(--bar-3);
 }
 
 .beat.is-on {
   background: var(--blue-soft);
+  animation: beat-hit 0.2s ease-out;
 }
 
 .beat-first.is-on {
   background: var(--red);
+}
+
+/* The bar counted in before the pattern starts is told apart by colour as well as by sound. */
+.is-count-in .beat.is-on {
+  background: var(--warn);
+}
+
+/* Each beat lands with a small kick, so it is caught out of the corner of the eye. */
+@keyframes beat-hit {
+  from {
+    transform: scale(1.5);
+    filter: brightness(1.5);
+  }
+}
+
+/* Without motion the lit dot still marks the beat, and blinks once so a bar of one beat can be followed. */
+@keyframes beat-blink {
+  from {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .beat.is-on,
+  .tools-beat {
+    animation: beat-blink 0.09s steps(1, end);
+  }
+}
+
+.tool-start {
+  flex: 1;
+}
+
+/* The beat on its own, where the card was, while the metronome runs with the card closed. */
+.beat-strip {
+  position: fixed;
+  bottom: calc(62px + env(safe-area-inset-bottom));
+  left: max(12px, env(safe-area-inset-left));
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 0 14px 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  background: var(--bar-2);
+  color: var(--muted);
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.5);
+}
+
+.bars-off .beat-strip {
+  bottom: calc(12px + env(safe-area-inset-bottom));
+}
+
+.beat-strip .beats {
+  gap: 6px;
+}
+
+.beat-strip .beat {
+  width: 14px;
+  height: 14px;
 }
 
 .tempo {

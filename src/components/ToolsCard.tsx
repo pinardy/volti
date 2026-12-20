@@ -6,25 +6,52 @@ import { Slider } from './Slider';
 type AudioContextCtor = typeof AudioContext;
 const AudioCtx: AudioContextCtor | undefined = window.AudioContext ?? (window as unknown as { webkitAudioContext?: AudioContextCtor }).webkitAudioContext;
 
+/** The beat on show: which one, of how many, and whether it belongs to the count-in bar. `n` counts every beat since the start. */
+type Hit = { n: number; beat: number; beats: number; countIn: boolean };
+
+const SUBDIVISIONS: [parts: number, name: string][] = [
+  [1, 'Off'],
+  [2, 'Eighths'],
+  [3, 'Triplets'],
+  [4, 'Sixteenths'],
+];
+
+/** One dot per beat, the sounding one lit. Each beat mounts its dot afresh, so the flash restarts even in a bar of one. */
+function BeatDots({ beats, hit }: { beats: number; hit: Hit | null }) {
+  const count = hit?.countIn ? hit.beats : beats;
+  return (
+    <div className={`beats${hit?.countIn ? ' is-count-in' : ''}`} aria-hidden="true">
+      {Array.from({ length: count }, (_, i) => (
+        <span key={i === hit?.beat ? `on-${hit.n}` : i} className={`beat${i === 0 ? ' beat-first' : ''}${i === hit?.beat ? ' is-on' : ''}`} />
+      ))}
+    </div>
+  );
+}
+
 function Metronome({ onRunning }: { onRunning(on: boolean): void }) {
-  // Each score keeps its own tempo and beats. A score that has none yet carries on with what was last set.
+  // Each score keeps its own tempo, beats and subdivision. A score that has none yet carries on with what was last set.
   const scoreId = useStore((s) => s.activeId);
   const [bpm, setBpmState] = useState(() => useStore.getState().scores[scoreId ?? '']?.tempo ?? 80);
   const [beats, setBeatsState] = useState(() => useStore.getState().scores[scoreId ?? '']?.beats ?? 4);
+  const [parts, setPartsState] = useState(() => useStore.getState().scores[scoreId ?? '']?.subdivision ?? 1);
+  // Counting in and playing silently are habits of the player, not of the piece, so they are kept app-wide.
+  const countIn = useStore((s) => s.settings.countIn);
+  const silent = useStore((s) => s.settings.silentBeat);
   const [running, setRunning] = useState(false);
   useEffect(() => {
     const score = useStore.getState().scores[scoreId ?? ''];
     if (score?.tempo) setBpmState(score.tempo);
     if (score?.beats) setBeatsState(score.beats);
+    if (score?.subdivision) setPartsState(score.subdivision);
   }, [scoreId]);
   useEffect(() => onRunning(running), [running]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Only a change made by hand is saved to the score, a moment after the last one, so dragging the slider writes once.
   const saveTimer = useRef(0);
-  const remember = (patch: { tempo?: number; beats?: number }) => {
+  const remember = (patch: { tempo?: number; beats?: number; subdivision?: number }) => {
     window.clearTimeout(saveTimer.current);
     const id = useStore.getState().activeId;
-    if (id) saveTimer.current = window.setTimeout(() => useStore.getState().updateScore(id, { tempo: live.current.bpm, beats: live.current.beats, ...patch }), 400);
+    if (id) saveTimer.current = window.setTimeout(() => useStore.getState().updateScore(id, { tempo: live.current.bpm, beats: live.current.beats, subdivision: live.current.parts, ...patch }), 400);
   };
   const setBpm = (next: number | ((bpm: number) => number)) => {
     const value = typeof next === 'function' ? next(live.current.bpm) : next;
@@ -35,42 +62,98 @@ function Metronome({ onRunning }: { onRunning(on: boolean): void }) {
     setBeatsState(value);
     remember({ beats: value });
   };
-  const [beat, setBeat] = useState(-1);
-  const live = useRef({ bpm, beats });
-  live.current = { bpm, beats };
+  const setParts = (value: number) => {
+    setPartsState(value);
+    remember({ subdivision: value });
+  };
+  const [hit, setHit] = useState<Hit | null>(null);
+  const live = useRef({ bpm, beats, parts, countIn, silent });
+  live.current = { bpm, beats, parts, countIn, silent };
   const taps = useRef<number[]>([]);
+  const output = useRef<{ ctx: AudioContext; gain: GainNode } | null>(null);
 
   useEffect(() => {
     if (!running || !AudioCtx) return;
     const ctx = new AudioCtx();
-    let next = ctx.currentTime + 0.08;
+    // Every click passes through one gain, so the sound can go off and on mid-bar while the clock keeps running.
+    const master = ctx.createGain();
+    master.gain.value = live.current.silent ? 0 : 1;
+    master.connect(ctx.destination);
+    output.current = { ctx, gain: master };
+    const click = (at: number, hz: number, level: number, length: number, type: OscillatorType = 'sine') => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type;
+      osc.frequency.value = hz;
+      gain.gain.setValueAtTime(level, at);
+      gain.gain.exponentialRampToValueAtTime(0.001, at + length);
+      osc.connect(gain).connect(master);
+      osc.start(at);
+      osc.stop(at + length + 0.01);
+    };
+
+    // A count-in is one bar of plain beats in a lower, woodier voice. The pattern proper then starts on its accented first beat.
+    let lead = live.current.countIn ? live.current.beats : 0;
+    const leadBeats = lead;
+    let beatAt = ctx.currentTime + 0.08;
+    let length = 60 / live.current.bpm;
+    let split = lead ? 1 : live.current.parts;
     let index = 0;
-    const timers: number[] = [];
+    let part = 0;
+    let n = 0;
+    const due: (Hit & { at: number })[] = [];
     // Schedule clicks slightly ahead on the audio clock so the pulse stays steady.
+    // Subdivisions are placed from the start of their beat, so they cannot creep away from it.
     const tick = window.setInterval(() => {
-      while (next < ctx.currentTime + 0.12) {
-        const accent = index === 0;
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.frequency.value = accent ? 1568 : 1046;
-        gain.gain.setValueAtTime(accent ? 0.5 : 0.3, next);
-        gain.gain.exponentialRampToValueAtTime(0.001, next + 0.06);
-        osc.connect(gain).connect(ctx.destination);
-        osc.start(next);
-        osc.stop(next + 0.07);
-        const shown = index;
-        timers.push(window.setTimeout(() => setBeat(shown), Math.max(0, (next - ctx.currentTime) * 1000)));
-        next += 60 / live.current.bpm;
-        index = (index + 1) % live.current.beats;
+      for (;;) {
+        const at = beatAt + (part * length) / split;
+        if (at >= ctx.currentTime + 0.12) break;
+        if (part > 0) click(at, 784, 0.12, 0.035);
+        else {
+          if (lead) click(at, 660, 0.45, 0.06, 'triangle');
+          else if (index === 0) click(at, 1568, 0.5, 0.06);
+          else click(at, 1046, 0.3, 0.06);
+          due.push({ at, n: n++, beat: index, beats: lead ? leadBeats : live.current.beats, countIn: lead > 0 });
+        }
+        if (++part < split) continue;
+        // A change of tempo, beats or subdivision takes hold on the next beat.
+        beatAt += length;
+        part = 0;
+        if (lead) index = --lead ? index + 1 : 0;
+        else index = (index + 1) % live.current.beats;
+        length = 60 / live.current.bpm;
+        split = lead ? 1 : live.current.parts;
       }
     }, 25);
+    // The lit beat is read off the audio clock on each frame, never off a timer of its own,
+    // and waits for the output delay so the eye and the ear get it together.
+    let frame = 0;
+    const show = () => {
+      const heard = ctx.currentTime - (ctx.outputLatency || 0);
+      let latest: (Hit & { at: number }) | undefined;
+      while (due.length && due[0].at <= heard) latest = due.shift();
+      if (latest) {
+        const shown = { n: latest.n, beat: latest.beat, beats: latest.beats, countIn: latest.countIn };
+        setHit(shown);
+        useStore.getState().setToolsBeat(shown);
+      }
+      frame = requestAnimationFrame(show);
+    };
+    frame = requestAnimationFrame(show);
     return () => {
       clearInterval(tick);
-      timers.forEach(clearTimeout);
-      setBeat(-1);
+      cancelAnimationFrame(frame);
+      output.current = null;
+      setHit(null);
+      useStore.getState().setToolsBeat(null);
       void ctx.close();
     };
   }, [running]);
+
+  useEffect(() => {
+    const out = output.current;
+    if (out) out.gain.gain.setTargetAtTime(silent ? 0 : 1, out.ctx.currentTime, 0.01);
+  }, [silent]);
 
   const tap = () => {
     const now = performance.now();
@@ -82,20 +165,17 @@ function Metronome({ onRunning }: { onRunning(on: boolean): void }) {
     }
   };
 
+  const { updateSettings } = useStore.getState();
   return (
     <div className="tool">
-      <div className="beats" aria-hidden="true">
-        {Array.from({ length: beats }, (_, i) => (
-          <span key={i} className={`beat${i === 0 ? ' beat-first' : ''}${i === beat ? ' is-on' : ''}`} />
-        ))}
-      </div>
+      <BeatDots beats={beats} hit={hit} />
       <div className="tempo">
         <button className="icon-btn" aria-label="Slower" onClick={() => setBpm((b) => Math.max(30, b - 1))}>
           <Icon name="left" size={20} />
         </button>
         <output className="tempo-value" aria-live="off">
           {bpm}
-          <small>beats per minute</small>
+          <small>{hit?.countIn ? `count-in, ${hit.beat + 1} of ${hit.beats}` : 'beats per minute'}</small>
         </output>
         <button className="icon-btn" aria-label="Faster" onClick={() => setBpm((b) => Math.min(240, b + 1))}>
           <Icon name="right" size={20} />
@@ -114,12 +194,46 @@ function Metronome({ onRunning }: { onRunning(on: boolean): void }) {
         <button className="btn" onClick={tap}>
           Tap tempo
         </button>
-        <button className="btn btn-primary" onClick={() => setRunning(!running)} disabled={!AudioCtx}>
+      </div>
+      <div className="tool-row">
+        <label>
+          Subdivide
+          <select value={parts} onChange={(e) => setParts(Number(e.currentTarget.value))}>
+            {SUBDIVISIONS.map(([n, name]) => (
+              <option key={n} value={n}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button className={`btn${countIn ? ' is-on' : ''}`} aria-pressed={countIn} onClick={() => updateSettings({ countIn: !countIn })}>
+          Count-in
+        </button>
+      </div>
+      <div className="tool-row">
+        <button className={`btn${silent ? ' is-on' : ''}`} aria-pressed={silent} onClick={() => updateSettings({ silentBeat: !silent })}>
+          Silent
+        </button>
+        <button className="btn btn-primary tool-start" onClick={() => setRunning(!running)} disabled={!AudioCtx}>
           <Icon name={running ? 'stop' : 'play'} size={18} />
           {running ? 'Stop' : 'Start'}
         </button>
       </div>
     </div>
+  );
+}
+
+/**
+ * The beat alone, left on the page while the metronome runs behind a closed card, so it can be
+ * followed with the bars hidden and the sound off. Touching it brings the card back.
+ */
+function BeatStrip() {
+  const hit = useStore((s) => s.toolsBeat);
+  return (
+    <button className="beat-strip" aria-label="Metronome is running. Open metronome" onClick={() => useStore.getState().setToolsOpen(true)}>
+      <Icon name="metronome" size={18} />
+      <BeatDots beats={hit?.beats ?? 0} hit={hit} />
+    </button>
   );
 }
 
@@ -369,39 +483,44 @@ function Drone({ a4, onPlaying }: { a4: number; onPlaying(on: boolean): void }) 
 export function ToolsCard({ closing = false, open = true }: { closing?: boolean; open?: boolean }) {
   const { setToolsOpen, setToolsBusy } = useStore.getState();
   const [view, setView] = useState<'metronome' | 'tuner' | 'drone'>('metronome');
-  const [a4, setA4] = useState(440);
+  // The reference pitch is a setting, so an orchestra's 442 is set once. The tuner and the drone share it.
+  const a4 = useStore((s) => s.settings.tuningA);
+  const setA4 = (tuningA: number) => useStore.getState().updateSettings({ tuningA });
   const [ticking, setTicking] = useState(false);
   const [droning, setDroning] = useState(false);
   useEffect(() => setToolsBusy(ticking || droning), [ticking, droning]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => setToolsBusy(false), []); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <section className={`tools-card${closing ? ' is-closing' : ''}`} aria-label="Metronome and tuner" hidden={!open}>
-      <div className="tools-head">
-        <div className="segments" role="tablist">
-          <button role="tab" aria-selected={view === 'metronome'} className={view === 'metronome' ? 'is-on' : ''} onClick={() => setView('metronome')}>
-            Metronome
-          </button>
-          <button role="tab" aria-selected={view === 'tuner'} className={view === 'tuner' ? 'is-on' : ''} onClick={() => setView('tuner')}>
-            Tuner
-          </button>
-          <button role="tab" aria-selected={view === 'drone'} className={view === 'drone' ? 'is-on' : ''} onClick={() => setView('drone')}>
-            Drone
+    <>
+      <section className={`tools-card${closing ? ' is-closing' : ''}`} aria-label="Metronome and tuner" hidden={!open}>
+        <div className="tools-head">
+          <div className="segments" role="tablist">
+            <button role="tab" aria-selected={view === 'metronome'} className={view === 'metronome' ? 'is-on' : ''} onClick={() => setView('metronome')}>
+              Metronome
+            </button>
+            <button role="tab" aria-selected={view === 'tuner'} className={view === 'tuner' ? 'is-on' : ''} onClick={() => setView('tuner')}>
+              Tuner
+            </button>
+            <button role="tab" aria-selected={view === 'drone'} className={view === 'drone' ? 'is-on' : ''} onClick={() => setView('drone')}>
+              Drone
+            </button>
+          </div>
+          <button className="icon-btn" aria-label="Close metronome and tuner" onClick={() => setToolsOpen(false)}>
+            <Icon name="close" />
           </button>
         </div>
-        <button className="icon-btn" aria-label="Close metronome and tuner" onClick={() => setToolsOpen(false)}>
-          <Icon name="close" />
-        </button>
-      </div>
-      {/* All stay mounted, so the metronome or drone keeps going while you look at another tab. */}
-      <div hidden={view !== 'metronome'}>
-        <Metronome onRunning={setTicking} />
-      </div>
-      <div hidden={view !== 'tuner'}>
-        <Tuner a4={a4} setA4={setA4} open={open} />
-      </div>
-      <div hidden={view !== 'drone'}>
-        <Drone a4={a4} onPlaying={setDroning} />
-      </div>
-    </section>
+        {/* All stay mounted, so the metronome or drone keeps going while you look at another tab. */}
+        <div hidden={view !== 'metronome'}>
+          <Metronome onRunning={setTicking} />
+        </div>
+        <div hidden={view !== 'tuner'}>
+          <Tuner a4={a4} setA4={setA4} open={open} />
+        </div>
+        <div hidden={view !== 'drone'}>
+          <Drone a4={a4} onPlaying={setDroning} />
+        </div>
+      </section>
+      {!open && ticking && <BeatStrip />}
+    </>
   );
 }
