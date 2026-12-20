@@ -41,6 +41,57 @@ function ScrubPreview({ scoreId, page, count }: { scoreId: string; page: number;
   );
 }
 
+const LOCK_HOLD_MS = 700;
+
+/**
+ * Performance lock in one gesture: press and hold, so a finger that lands here while reaching
+ * for a page turn locks nothing. A plain tap only says how.
+ *
+ * Deliberately not an `.icon-btn`: those answer a press and hold with their name instead.
+ */
+function LockButton() {
+  const [holding, setHolding] = useState(false);
+  const timer = useRef(0);
+  // The press that locked must not also count as a tap.
+  const locked = useRef(false);
+  const start = () => {
+    locked.current = false;
+    setHolding(true);
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => {
+      locked.current = true;
+      setHolding(false);
+      useStore.getState().setLocked(true);
+    }, LOCK_HOLD_MS);
+  };
+  const cancel = () => {
+    setHolding(false);
+    window.clearTimeout(timer.current);
+  };
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  return (
+    <button
+      className={`lock-btn${holding ? ' is-holding' : ''}`}
+      aria-label="Performance lock. Press and hold to lock."
+      onPointerDown={start}
+      onPointerUp={cancel}
+      onPointerLeave={cancel}
+      onPointerCancel={cancel}
+      onContextMenu={(e) => e.preventDefault()}
+      onKeyDown={(e) => e.key === 'Enter' && !e.repeat && start()}
+      onKeyUp={(e) => e.key === 'Enter' && cancel()}
+      onClick={() => {
+        if (!locked.current) useStore.getState().showToast('Press and hold the lock to lock the screen for a performance.');
+      }}
+    >
+      <svg viewBox="0 0 48 48" aria-hidden="true" className="lock-ring">
+        <circle cx="24" cy="24" r="21" />
+      </svg>
+      <Icon name="lock" size={20} />
+    </button>
+  );
+}
+
 export function BottomBar() {
   const scoreId = useStore((s) => s.activeId);
   const score = useStore((s) => (s.activeId ? s.scores[s.activeId] : null));
@@ -110,6 +161,7 @@ export function BottomBar() {
         <Icon name="grid" size={16} />
         {label} <span>of {count}</span>
       </button>
+      <LockButton />
       <button className="icon-btn" aria-label="Next page" onClick={() => turn(1, true)}>
         <Icon name="right" />
       </button>

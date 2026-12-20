@@ -24,7 +24,7 @@ export const isSized = (tool: Tool): tool is SizedTool => tool !== 'select' && t
 /** The tools for a quick mark in rehearsal. They keep fixed places on the palette; the rest share one. */
 export const isQuickTool = (tool: Tool) => tool === 'pen' || tool === 'highlighter' || tool === 'eraser';
 /** Stamps offered before any have been chosen, and how many recent ones are kept. */
-const STARTER_STAMPS = ['downbow', 'upbow', 'breath', 'accent', 'fermata', 'watch'];
+const STARTER_STAMPS = ['accent', 'breath', 'cresc', 'dim', 'sharp', 'watch'];
 export const MAX_RECENT_STAMPS = 6;
 /** When each stamp was last chosen in this visit. */
 const stampUsedAt = new Map<string, number>();
@@ -41,7 +41,7 @@ function withRecentStamp(recent: string[], kind: string): string[] {
   return recent.map((r, i) => (i === oldest ? kind : r));
 }
 
-const DEFAULT_SETTINGS: Settings = { twoPages: true, halfTurns: false, continueTabs: true, stylusOnly: true, paper: 'white', layout: 'pages', theme: 'dark', autoHideBars: true, penStarts: true, paletteDock: 'bottom' };
+const DEFAULT_SETTINGS: Settings = { twoPages: true, halfTurns: false, continueTabs: true, stylusOnly: true, paper: 'white', layout: 'pages', theme: 'dark', autoHideBars: true, penStarts: true, paletteDock: 'bottom', librarySort: 'name' };
 
 let stylusHints = 0;
 
@@ -992,6 +992,8 @@ export const useStore = create<State>((set, get) => {
       set({ eraserMode, tool: 'eraser' });
     },
     setLocked(locked) {
+      // Said as the bars go, because the only way back is a press and hold nobody would guess.
+      if (locked && !get().locked) get().showToast('Locked. Press and hold the lock in the corner to unlock.');
       set({ locked, annotating: false, selection: null, pendingLink: null, panel: null, toolsOpen: false, barsVisible: !locked });
     },
     setFaceTurns(faceTurns) {
