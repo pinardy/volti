@@ -3,6 +3,7 @@ import * as db from './db';
 import { scrollBus } from './gestures';
 import { forgetDoc, inspectPdf, releaseDoc } from './pdf';
 import { forgetCover } from './covers';
+import { STAMP_BY_KIND } from './stamps';
 import { DEFAULT_LAYER, layersOf, uid, type CustomStamp, type Layer, type Bookmark, type EraserMode, type Item, type JumpLink, type PagePoint, type Position, type Score, type Setlist, type Settings, type ShapeKind, type Tool } from './types';
 
 export const INK_COLORS = ['#1f2023', '#c8362b', '#2456c9', '#1d8a4e', '#8a3fc9'];
@@ -20,8 +21,27 @@ export const MEDIUM = 2;
 /** The tools whose markings come in sizes. Each remembers its own. */
 export type SizedTool = 'pen' | 'highlighter' | 'eraser' | 'shape' | 'text' | 'stamp';
 export const isSized = (tool: Tool): tool is SizedTool => tool !== 'select' && tool !== 'snip' && tool !== 'link';
+/** The tools for a quick mark in rehearsal. They keep fixed places on the palette; the rest share one. */
+export const isQuickTool = (tool: Tool) => tool === 'pen' || tool === 'highlighter' || tool === 'eraser';
+/** Stamps offered before any have been chosen, and how many recent ones are kept. */
+const STARTER_STAMPS = ['downbow', 'upbow', 'breath', 'accent', 'fermata', 'watch'];
+export const MAX_RECENT_STAMPS = 6;
+/** When each stamp was last chosen in this visit. */
+const stampUsedAt = new Map<string, number>();
+/**
+ * The recent stamps with this one among them. The others keep their places, so the row can be
+ * learned by position: a newcomer takes a free place, or else that of the stamp unused the longest.
+ */
+function withRecentStamp(recent: string[], kind: string): string[] {
+  stampUsedAt.set(kind, Date.now());
+  if (recent.includes(kind)) return recent;
+  if (recent.length < MAX_RECENT_STAMPS) return [...recent, kind];
+  let oldest = recent.length - 1;
+  for (let i = recent.length - 1; i >= 0; i--) if ((stampUsedAt.get(recent[i]) ?? 0) < (stampUsedAt.get(recent[oldest]) ?? 0)) oldest = i;
+  return recent.map((r, i) => (i === oldest ? kind : r));
+}
 
-const DEFAULT_SETTINGS: Settings = { twoPages: true, halfTurns: false, continueTabs: true, stylusOnly: true, paper: 'white', layout: 'pages', theme: 'dark', autoHideBars: true };
+const DEFAULT_SETTINGS: Settings = { twoPages: true, halfTurns: false, continueTabs: true, stylusOnly: true, paper: 'white', layout: 'pages', theme: 'dark', autoHideBars: true, penStarts: true, paletteDock: 'bottom' };
 
 let stylusHints = 0;
 
@@ -108,7 +128,18 @@ export interface State {
   items: Record<string, Item[]>;
   history: Record<string, { undo: UndoStep[]; redo: UndoStep[] }>;
   annotating: boolean;
+  /**
+   * Annotating was started by the stylus touching the page, not by the Annotate button.
+   * Such a session ends by itself on a page turn or after a pause, unless another tool is picked up.
+   */
+  quickInk: boolean;
+  startQuickInk(): void;
+  endQuickInk(): void;
   tool: Tool;
+  /** The tool last chosen from the palette's More menu. It keeps a place on the palette. */
+  lastExtra: Tool;
+  /** Stamps chosen lately, offered first. Each keeps its place in the row until another replaces it. */
+  recentStamps: string[];
   inkColor: string;
   highlightColor: string;
   sizes: Record<SizedTool, number>;
@@ -239,7 +270,7 @@ export interface State {
 }
 
 /** What is remembered of the pen between visits. */
-const PEN_KEYS = ['tool', 'inkColor', 'highlightColor', 'sizes', 'stampKind', 'shapeKind', 'eraserMode', 'customColors'] as const;
+const PEN_KEYS = ['tool', 'lastExtra', 'inkColor', 'highlightColor', 'sizes', 'stampKind', 'shapeKind', 'eraserMode', 'customColors', 'recentStamps'] as const;
 /** How many colours of your own are kept beside the built-in ones. */
 export const MAX_CUSTOM_COLORS = 3;
 type PenSetup = Pick<State, (typeof PEN_KEYS)[number]>;
@@ -293,7 +324,17 @@ export const useStore = create<State>((set, get) => {
     items: {},
     history: {},
     annotating: false,
+    quickInk: false,
+    startQuickInk() {
+      // The bars stay as they are, so the page does not move under the stylus.
+      set({ annotating: true, quickInk: isQuickTool(get().tool), selection: null });
+    },
+    endQuickInk() {
+      if (get().annotating && get().quickInk) set({ annotating: false, quickInk: false, selection: null });
+    },
     tool: 'pen',
+    lastExtra: 'stamp',
+    recentStamps: STARTER_STAMPS,
     inkColor: INK_COLORS[0],
     highlightColor: HIGHLIGHT_COLORS[0],
     customColors: [],
@@ -446,6 +487,8 @@ export const useStore = create<State>((set, get) => {
     turn(dir, keepBars) {
       const { activeId, scores, positions, spread, settings, tabs } = get();
       if (!activeId) return;
+      // A mark made in passing is finished once the music moves on.
+      if (!get().pendingLink) get().endQuickInk();
       if (!keepBars && settings.autoHideBars && get().barsVisible && !get().annotating && !get().pendingLink) set({ barsVisible: false });
       if (settings.layout === 'scroll') return scrollBus.emit(dir);
       const count = scores[activeId].pageCount;
@@ -558,14 +601,14 @@ export const useStore = create<State>((set, get) => {
     saveCustomStamp(name, items) {
       const stamp: CustomStamp = { id: uid(), name: name.trim() || 'My stamp', items };
       const customStamps = [...get().customStamps, stamp];
-      set({ customStamps, stampKind: `custom:${stamp.id}` });
+      set({ customStamps, stampKind: `custom:${stamp.id}`, recentStamps: withRecentStamp(get().recentStamps, `custom:${stamp.id}`) });
       void db.setValue('customStamps', customStamps);
       get().showToast(`Saved “${stamp.name}” to your stamps.`);
     },
 
     deleteCustomStamp(id) {
       const customStamps = get().customStamps.filter((s) => s.id !== id);
-      set({ customStamps, stampKind: get().stampKind === `custom:${id}` ? 'downbow' : get().stampKind });
+      set({ customStamps, stampKind: get().stampKind === `custom:${id}` ? 'downbow' : get().stampKind, recentStamps: get().recentStamps.filter((kind) => kind !== `custom:${id}`) });
       void db.setValue('customStamps', customStamps);
     },
 
@@ -601,10 +644,15 @@ export const useStore = create<State>((set, get) => {
     },
 
     applyPen(pen) {
-      const { sizes, customColors, ...rest } = pen as Partial<PenSetup>;
+      const { sizes, customColors, recentStamps, ...rest } = pen as Partial<PenSetup>;
       const known = Object.fromEntries(Object.entries(rest).filter(([key, value]) => (PEN_KEYS as readonly string[]).includes(key) && typeof value === 'string'));
       set({ ...known, sizes: { ...get().sizes, ...sizes }, ...(Array.isArray(customColors) ? { customColors: customColors.filter((c) => typeof c === 'string').slice(0, MAX_CUSTOM_COLORS) } : {}) } as Partial<State>);
       if (get().stampKind.startsWith('custom:') && !get().customStamps.some((c) => `custom:${c.id}` === get().stampKind)) set({ stampKind: 'downbow' });
+      if (isQuickTool(get().lastExtra)) set({ lastExtra: 'stamp' });
+      if (Array.isArray(recentStamps)) {
+        const exists = (kind: unknown): kind is string => typeof kind === 'string' && (kind.startsWith('custom:') ? get().customStamps.some((c) => `custom:${c.id}` === kind) : kind in STAMP_BY_KIND);
+        set({ recentStamps: recentStamps.filter(exists).slice(0, MAX_RECENT_STAMPS) });
+      }
     },
 
     async reloadLibrary() {
@@ -779,7 +827,7 @@ export const useStore = create<State>((set, get) => {
       const layer = get().scores[activeId]?.activeLayer ?? DEFAULT_LAYER;
       const pasted = clipboard.map((c) => ({ ...(overlaps ? moveItem(c, 12, 12) : c), id: uid(), layer }));
       get().commitItems(activeId, page, [...items, ...pasted]);
-      set({ selection: { scoreId: activeId, page, ids: pasted.map((p) => p.id) }, tool: 'select', annotating: true });
+      set({ selection: { scoreId: activeId, page, ids: pasted.map((p) => p.id) }, tool: 'select', lastExtra: 'select', annotating: true, quickInk: false });
     },
 
     addBookmark(title) {
@@ -918,13 +966,15 @@ export const useStore = create<State>((set, get) => {
     },
 
     setAnnotating(on) {
-      set({ annotating: on, barsVisible: true, selection: null, pendingLink: on ? get().pendingLink : null });
+      // Leaving keeps the bars as they are: the palette floats, so nothing else needs to move.
+      set({ annotating: on, quickInk: false, barsVisible: on ? true : get().barsVisible, selection: null, pendingLink: on ? get().pendingLink : null });
     },
     setTool(tool) {
-      set({ tool, selection: tool === 'select' ? get().selection : null });
+      const quick = isQuickTool(tool);
+      set({ tool, selection: tool === 'select' ? get().selection : null, lastExtra: quick ? get().lastExtra : tool, quickInk: get().quickInk && quick });
     },
     setShapeKind(shapeKind) {
-      set({ shapeKind, tool: 'shape' });
+      set({ shapeKind, tool: 'shape', lastExtra: 'shape', quickInk: false });
     },
     setEraserMode(eraserMode) {
       set({ eraserMode, tool: 'eraser' });
@@ -944,7 +994,7 @@ export const useStore = create<State>((set, get) => {
       if (isSized(tool)) set({ sizes: { ...sizes, [tool]: size } });
     },
     setStampKind(stampKind) {
-      set({ stampKind, tool: 'stamp' });
+      set({ stampKind, tool: 'stamp', lastExtra: 'stamp', quickInk: false, recentStamps: withRecentStamp(get().recentStamps, stampKind) });
     },
     setPanel(panel) {
       set({ panel });

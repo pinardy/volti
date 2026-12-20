@@ -129,6 +129,7 @@ function MoreMenu({ onClose, closing }: { onClose(): void; closing: boolean }) {
         <div className="menu-col">
           <h3 className="menu-heading">Input</h3>
           {toggle('stylusOnly', 'Stylus only', 'Fingers and a resting palm cannot mark the page')}
+          {toggle('penStarts', 'Stylus starts marking', 'Touch the page with the stylus to write, without tapping Annotate first')}
           {switchItem(faceTurns, 'Turn pages with your head', 'Right for the next page, left to go back. Uses the front camera.', () => {
             setFaceTurns(!faceTurns);
             onClose();

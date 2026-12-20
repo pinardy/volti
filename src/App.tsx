@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AnnotateBar } from './components/AnnotateBar';
+import { AnnotatePalette } from './components/AnnotatePalette';
 import { BottomBar } from './components/BottomBar';
 import { LibraryPanel } from './components/LibraryPanel';
 import { MarksPanel } from './components/MarksPanel';
@@ -302,6 +302,7 @@ export default function App() {
   const activeId = useStore((s) => s.activeId);
   const annotating = useStore((s) => s.annotating);
   const barsVisible = useStore((s) => s.barsVisible);
+  const paletteDock = useStore((s) => s.settings.paletteDock);
   const toolsOpen = useStore((s) => s.toolsOpen);
   const tools = usePresence(toolsOpen);
   const toolsBusy = useStore((s) => s.toolsBusy);
@@ -435,20 +436,21 @@ export default function App() {
   }, []);
 
   if (!ready) return <div className="app" />;
-  const barsOff = !!activeId && !barsVisible && !annotating && !pendingLink;
+  // Annotating does not bring the bars back: its palette floats over the page, so the page stays put.
+  const barsOff = !!activeId && !barsVisible && !pendingLink;
   const lockOn = locked && !!activeId;
 
   return (
     <div className={`app${barsOff || lockOn ? ' bars-off' : ''}${lockOn ? ' is-locked' : ''}`}>
       <TopBar />
-      {annotating && activeId && <AnnotateBar />}
-      <main className="stage" ref={stageRef}>
+      <main className={`stage${annotating && activeId && !lockOn ? ` palette-${paletteDock}` : ''}`} ref={stageRef}>
         {activeId ? <Viewer key={`${activeId}:${rev}`} scoreId={activeId} /> : <Welcome />}
         {/* Holds a still picture of the previous score while a newly opened tab draws its pages. */}
         <div className="viewer-cover" ref={coverRef} />
         <LinkBanner />
         <FaceTurns />
         <GestureHint />
+        {annotating && activeId && !lockOn && <AnnotatePalette />}
         {(barsOff || lockOn) && <PageFlash />}
       </main>
       {activeId && <BottomBar />}
