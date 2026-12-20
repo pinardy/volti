@@ -1042,6 +1042,34 @@ button:disabled {
   font-style: italic;
 }
 
+/* Press and hold to lock for a performance; the ring fills while held, as it does on the badge that unlocks. */
+.lock-btn {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  color: var(--text);
+  touch-action: none;
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+
+.lock-btn > * {
+  grid-area: 1 / 1;
+}
+
+.lock-btn .lock-ring {
+  width: 44px;
+  height: 44px;
+}
+
+.lock-btn.is-holding .lock-ring circle {
+  stroke-dashoffset: 0;
+  transition: stroke-dashoffset 0.7s linear;
+}
+
 .bars-off .topbar,
 .bars-off .bottombar {
   display: none;

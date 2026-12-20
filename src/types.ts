@@ -175,7 +175,11 @@ export interface Settings {
   penStarts: boolean;
   /** Which edge of the page the annotation palette sits on. */
   paletteDock: PaletteDock;
+  /** The order the library lists scores in. */
+  librarySort: LibrarySort;
 }
+
+export type LibrarySort = 'name' | 'composer' | 'opened' | 'added';
 
 export type PaletteDock = 'bottom' | 'left' | 'right';
 

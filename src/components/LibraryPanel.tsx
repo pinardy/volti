@@ -4,7 +4,7 @@ import { startReorder } from '../reorder';
 import { Cover } from './Cover';
 import { pickPdfs } from '../files';
 import { useStore } from '../store';
-import type { Score, Setlist } from '../types';
+import type { LibrarySort, Score, Setlist } from '../types';
 import { backUpLibrary, openBackup, type OpenedBackup, type RestoreMode } from '../backup';
 import { pickFile } from '../files';
 import { Icon } from './Icon';
@@ -55,7 +55,7 @@ export function RenameForm({ value, label, onSave, onCancel }: { value: string; 
   );
 }
 
-type Sort = 'name' | 'composer' | 'opened' | 'added';
+type Sort = LibrarySort;
 
 function DetailsForm({ score, onDone }: { score: Score; onDone(): void }) {
   const updateScore = useStore((s) => s.updateScore);
@@ -334,7 +334,8 @@ function Scores({ onBackUp }: { onBackUp(): void }) {
   const backup = useBackupState();
   const scores = useStore((s) => s.scores);
   const [query, setQuery] = useState('');
-  const [sort, setSort] = useState<Sort>('name');
+  // Kept with the settings, so the library opens in the order it was left in.
+  const sort = useStore((s) => s.settings.librarySort);
   // The open folder, and whether it was just made (so it opens ready to fill).
   const [folder, setFolder] = useState<{ name: string; fresh: boolean } | null>(null);
   const [naming, setNaming] = useState(false);
@@ -373,7 +374,7 @@ function Scores({ onBackUp }: { onBackUp(): void }) {
           aria-label="Search scores"
         />
       </label>
-      <select value={sort} onChange={(e) => setSort(e.currentTarget.value as Sort)} aria-label="Sort scores">
+      <select value={sort} onChange={(e) => useStore.getState().updateSettings({ librarySort: e.currentTarget.value as Sort })} aria-label="Sort scores">
         <option value="name">Title</option>
         <option value="composer">Composer</option>
         <option value="opened">Recently opened</option>
