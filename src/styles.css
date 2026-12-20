@@ -299,7 +299,7 @@ button:disabled {
 
 .dock-bottom {
   right: 8px;
-  bottom: 10px;
+  bottom: calc(10px + var(--over-bottom));
   left: 8px;
   flex-direction: column;
   align-items: center;
@@ -311,8 +311,8 @@ button:disabled {
 
 .dock-left,
 .dock-right {
-  top: 8px;
-  bottom: 8px;
+  top: calc(8px + var(--over-top));
+  bottom: calc(8px + var(--over-bottom));
   align-items: center;
 }
 
@@ -608,7 +608,7 @@ button:disabled {
 
 /* Things that share the page's edges make room for the palette. */
 .palette-bottom .zoom-reset {
-  bottom: 74px;
+  bottom: calc(74px + var(--over-bottom));
 }
 
 .palette-right .zoom-reset {
@@ -620,7 +620,7 @@ button:disabled {
 }
 
 .palette-bottom .scroll-tools {
-  bottom: 72px;
+  bottom: calc(72px + var(--over-bottom));
 }
 
 .palette-right .scroll-tools {
@@ -991,7 +991,7 @@ button:disabled {
 .zoom-reset {
   position: absolute;
   right: 14px;
-  bottom: 14px;
+  bottom: calc(14px + var(--over-bottom));
   min-height: 42px;
   padding: 0 16px;
   border: 1px solid var(--line);
@@ -1042,9 +1042,49 @@ button:disabled {
   font-style: italic;
 }
 
-.bars-off .topbar,
-.bars-off .bottombar {
+.bars-off:not(.bars-over) .topbar,
+.bars-off:not(.bars-over) .bottombar {
   display: none;
+}
+
+/* ---- Bars over the page ----
+   Bars that hide when you turn float over the page, so showing or hiding them never moves the music.
+   Whatever sits at the top or bottom of the stage steps clear of them by these two heights. */
+.app {
+  position: relative;
+  --over-top: 0px;
+  --over-bottom: 0px;
+}
+
+.bars-over:not(.bars-off) {
+  --over-top: calc(53px + env(safe-area-inset-top));
+  --over-bottom: calc(47px + max(2px, env(safe-area-inset-bottom)));
+}
+
+.bars-over .topbar,
+.bars-over .bottombar {
+  position: absolute;
+  right: 0;
+  left: 0;
+  box-shadow: 0 0 18px var(--shadow);
+  transition:
+    opacity 0.14s ease,
+    visibility 0.14s;
+}
+
+.bars-over .topbar {
+  top: 0;
+}
+
+.bars-over .bottombar {
+  bottom: 0;
+}
+
+.bars-over.bars-off .topbar,
+.bars-over.bars-off .bottombar {
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
 }
 
 /* ---- Drawers ---- */
@@ -1275,7 +1315,7 @@ select {
 /* ---- Jump-link banner and toast ---- */
 .banner {
   position: absolute;
-  top: 10px;
+  top: calc(10px + var(--over-top));
   right: 12px;
   left: 12px;
   z-index: 4;
@@ -2031,7 +2071,7 @@ select {
 
 .face-chip {
   position: absolute;
-  top: 10px;
+  top: calc(10px + var(--over-top));
   right: 12px;
   z-index: 3;
   display: inline-flex;
@@ -2276,7 +2316,7 @@ select {
 /* The controls stay at the bottom right of the screen however the column is scrolled. */
 .scroll-tools {
   position: sticky;
-  bottom: 12px;
+  bottom: calc(12px + var(--over-bottom));
   left: 0;
   z-index: 3;
   display: flex;
@@ -3123,7 +3163,7 @@ select {
 /* ---- First-run picture of the tap zones ---- */
 .gesture-hint {
   position: absolute;
-  inset: 0;
+  inset: var(--over-top) 0 var(--over-bottom);
   z-index: 6;
   display: grid;
   grid-template-columns: 22fr 56fr 22fr;
