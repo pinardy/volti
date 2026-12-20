@@ -1642,6 +1642,17 @@ select {
   bottom: calc(12px + env(safe-area-inset-bottom));
 }
 
+/* A palette along the bottom edge has that strip of the screen: the beat and the card sit above it. */
+.app:has(.palette-bottom) .beat-strip,
+.app:has(.palette-bottom) .tools-card {
+  bottom: calc(124px + env(safe-area-inset-bottom));
+}
+
+.bars-off:has(.palette-bottom) .beat-strip,
+.bars-off:has(.palette-bottom) .tools-card {
+  bottom: calc(76px + env(safe-area-inset-bottom));
+}
+
 .beat-strip .beats {
   gap: 6px;
 }
