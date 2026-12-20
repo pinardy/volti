@@ -4,6 +4,10 @@ A sheet music reader for tablets. Open PDF scores, mark them up, and turn pages 
 
 The name comes from *volti subito* (V.S.), the marking that tells you to turn the page quickly.
 
+<p align="center">
+  <img src="docs/screenshot.png" width="480" alt="Volti on a tablet in portrait: a page of a Bach cello suite with bowings, fingerings, a highlighted passage and the annotation palette">
+</p>
+
 ## Features
 
 - 📖 **Read**: scores open in tabs, with half-page turns, two-page view, or a scrolling layout with auto-scroll.
