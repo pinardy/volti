@@ -26,7 +26,7 @@ import {
 } from 'pdf-lib';
 import { getAllItems, getFile } from './db';
 import { saveFile } from './files';
-import { hasPressure, inkOutline } from './geometry';
+import { TEXT_LINE, hasPressure, inkOutline } from './geometry';
 import { loadDoc } from './pdf';
 import { STAMP_BY_KIND, stampFontCss, stampStrokeWidth } from './stamps';
 import { layerOf, layersOf, scaleMarks, type Item, type Score } from './types';
@@ -144,7 +144,9 @@ export async function buildAnnotatedPdf(score: Score, range?: PageRange): Promis
         page.drawImage(image, { x: 0, y: 0, width: item.w, height: item.h });
         page.pushOperators(popGraphicsState());
       } else if (item.type === 'text') {
-        await drawText(pdf, page, helvetica, item.text, item.x, item.y, item.size, item.color, { fontFamily: 'Helvetica, Arial, sans-serif' }, false);
+        for (const [n, line] of item.text.split('\n').entries()) {
+          if (line) await drawText(pdf, page, helvetica, line, item.x, item.y + n * item.size * TEXT_LINE, item.size, item.color, { fontFamily: 'Helvetica, Arial, sans-serif' }, false);
+        }
       } else {
         const def = STAMP_BY_KIND[item.kind];
         if (!def) continue;

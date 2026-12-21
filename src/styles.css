@@ -1042,7 +1042,11 @@ button:disabled {
   min-width: 9em;
   margin: 0 0 0 -4px;
   padding: 0 3px;
-  transform: translateY(-80%);
+  /* The first line's baseline sits where the text will be drawn. */
+  transform: translateY(calc(-0.9em - 1.5px));
+  overflow: hidden;
+  resize: none;
+  white-space: pre;
   border: 1.5px solid var(--blue-pencil);
   border-radius: 4px;
   background: rgba(255, 255, 255, 0.94);

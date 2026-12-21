@@ -1,5 +1,5 @@
 import { memo } from 'react';
-import { hasPressure, inkOutline, pathD, polygonD, polylineD } from '../geometry';
+import { TEXT_LINE, hasPressure, inkOutline, pathD, polygonD, polylineD } from '../geometry';
 import { STAMP_BY_KIND, stampFontCss, stampStrokeWidth } from '../stamps';
 import type { Item, StrokeItem } from '../types';
 
@@ -44,7 +44,11 @@ export const ItemView = memo(function ItemView({ item }: { item: Item }) {
   if (item.type === 'text') {
     return (
       <text x={item.x} y={item.y} fontSize={item.size} fill={item.color} fontFamily="Helvetica, Arial, sans-serif">
-        {item.text}
+        {item.text.split('\n').map((line, n) => (
+          <tspan key={n} x={item.x} y={item.y + n * item.size * TEXT_LINE}>
+            {line}
+          </tspan>
+        ))}
       </text>
     );
   }

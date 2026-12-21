@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { gestures } from '../gestures';
 import { ERASER_RADII, HIGHLIGHT_COLORS, HIGHLIGHT_WIDTHS, INK_COLORS, PEN_WIDTHS, SIZE_NAMES, STAMP_SIZES, TEXT_SIZES, isSized, useStore, type SizedTool } from '../store';
 import { shapePoints } from '../geometry';
-import { DEFAULT_LAYER, MARK_SCALE_MAX, MARK_SCALE_MIN, layersOf, type CustomStamp, type EraserMode, type PaletteDock, type ShapeKind, type Tool } from '../types';
+import { DEFAULT_LAYER, MARK_SCALE_MAX, MARK_SCALE_MIN, layersOf, toolKey, type CustomStamp, type EraserMode, type PaletteDock, type ShapeKind, type Tool } from '../types';
 import { unionBounds } from '../geometry';
 import { ItemView } from './Ink';
 import { Icon, type IconName } from './Icon';
@@ -100,7 +100,7 @@ const HINTS: Record<Tool, string> = {
   shape: 'Drag to draw. Lines and hairpins snap level when nearly straight. The pen and highlighter rule a line too: draw it, then hold still.',
   select: 'Circle markings to select them, or tap one. Drag to move, pull the round handle to resize, tap a colour to recolour. Save as stamp keeps a drawing for reuse.',
   snip: 'Drag a box around bars to copy them, markings included. Then paste them on another page.',
-  text: 'Tap the page to type. Drag text to move it, tap it to edit.',
+  text: 'Tap the page to type. Return starts a new line, tap anywhere else to finish. Drag text to move it, tap it to edit.',
   stamp: 'Tap the page to place the stamp. Drag a stamp to move it.',
   link: 'Tap where the jump starts, for example at a repeat sign or D.S.',
 };
@@ -320,7 +320,7 @@ function MoreMenu({ onClose }: { onClose(): void }) {
     <>
       <div className="tool-tiles" role="group" aria-label="More tools">
         {EXTRA_TOOLS.map(({ tool: t, icon, label, short }) => (
-          <button key={t} className={`tool-tile${tool === t ? ' is-on' : ''}`} aria-label={label} aria-pressed={tool === t} onClick={() => (tool === t ? onClose() : setTool(t))}>
+          <button key={t} className={`tool-tile${tool === t ? ' is-on' : ''}`} aria-label={label} aria-pressed={tool === t} aria-keyshortcuts={toolKey(t)} onClick={() => (tool === t ? onClose() : setTool(t))}>
             <Icon name={icon} />
             <span>{short ?? label}</span>
           </button>
@@ -623,6 +623,7 @@ export function AnnotatePalette() {
       className={`icon-btn${(penErasing ? t === 'eraser' : tool === t) ? ' is-on' : ''}`}
       aria-label={tool === t && isSized(t) ? `${label}. Tap again for sizes` : label}
       aria-pressed={tool === t}
+      aria-keyshortcuts={toolKey(t)}
       aria-expanded={tool === t && isSized(t) ? pop?.kind === 'sizes' : undefined}
       // Tapping the tool you already have opens its sizes.
       onClick={(e) => (tool === t && isSized(t) ? toggle('sizes', e.currentTarget) : setTool(t))}
@@ -697,6 +698,7 @@ export function AnnotatePalette() {
                 className={`swatch${on ? ' is-on' : ''}`}
                 role="radio"
                 aria-checked={on}
+                aria-keyshortcuts={String(i + 1)}
                 aria-label={on && isSized(tool) ? `${name}. Tap again to change this colour` : name}
                 data-tip={on && isSized(tool) ? `${name}. Tap again to change` : undefined}
                 aria-expanded={on && isSized(tool) ? pop?.kind === 'sizes' : undefined}

@@ -12,10 +12,11 @@ The name comes from *volti subito* (V.S.), the marking that tells you to turn th
 
 - 📖 **Read**: scores open in tabs, with half-page turns, two-page view, or a scrolling layout with auto-scroll.
 - 👆 **Turn pages** by tapping, swiping, a Bluetooth pedal, or turning your head.
-- ✏️ **Annotate** with a pen, highlighter, shapes, text and music stamps, using a stylus while your palm rests on the screen. Touch the page with the stylus and it writes at once; the tools float at the bottom, left or right edge, whichever suits your hand. Hold still at the end of a line to rule it straight, tap the page with two fingers to undo, and pick a colour to recolour whatever is selected.
+- ✏️ **Annotate** with a pen, highlighter, shapes, text and music stamps, using a stylus while your palm rests on the screen. Touch the page with the stylus and it writes at once; the tools float at the bottom, left or right edge, whichever suits your hand. Hold still at the end of a line to rule it straight, press and hold a marking to pick it up and move it, tap the page with two fingers to undo, and pick a colour to recolour whatever is selected. Text can run over several lines, and with a keyboard every tool has a key (P pen, H highlighter, E eraser, S stamps, T text, L lines and shapes, V select, B copy bars, K jump link; 1 to 3 for colours).
 - 🗂️ **Layers**: keep your markings, your teacher's and performance notes
   apart, and share them with someone who has the same PDF.
 - ✂️ **Edit pages**: crop margins, drag pages into a new order, rotate, delete or insert pages.
+- 📥 **Open with Volti**: once installed, open PDFs from the file manager (Chrome or Edge on a computer) or send them from the share sheet (Android). A PDF already in the library opens instead of being added twice.
 - 📚 **Library**: search, folders, setlists, bookmarks and jump links for repeats.
 - 📷 **Scan** paper music with the camera into a PDF score.
 - 🎵 **Practice tools**: metronome, tuner and drone.

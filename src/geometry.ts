@@ -55,6 +55,9 @@ function distToSegment(px: number, py: number, ax: number, ay: number, bx: numbe
 
 let measureCtx: CanvasRenderingContext2D | null = null;
 
+/** Distance between the lines of a text marking, in multiples of its size. */
+export const TEXT_LINE = 1.25;
+
 export function textWidth(text: string, size: number) {
   measureCtx ??= document.createElement('canvas').getContext('2d');
   if (!measureCtx) return text.length * size * 0.55;
@@ -118,7 +121,9 @@ function measure(item: Item): Box {
     return { x0: x0 - r, y0: y0 - r, x1: x1 + r, y1: y1 + r };
   }
   if (item.type === 'text') {
-    return { x0: item.x, y0: item.y - item.size, x1: item.x + textWidth(item.text, item.size), y1: item.y + item.size * 0.3 };
+    const lines = item.text.split('\n');
+    const width = Math.max(...lines.map((line) => textWidth(line, item.size)));
+    return { x0: item.x, y0: item.y - item.size, x1: item.x + width, y1: item.y + (lines.length - 1) * item.size * TEXT_LINE + item.size * 0.3 };
   }
   if (item.type === 'image') return { x0: item.x, y0: item.y, x1: item.x + item.w, y1: item.y + item.h };
   const { hw, hh } = stampExtent(item.kind, item.size);

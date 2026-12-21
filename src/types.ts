@@ -2,6 +2,11 @@
 
 export type Tool = 'pen' | 'highlighter' | 'eraser' | 'shape' | 'text' | 'stamp' | 'select' | 'snip' | 'link';
 
+/** A key for each annotation tool, for a tablet with a keyboard. */
+export const TOOL_KEYS: Record<string, Tool> = { p: 'pen', h: 'highlighter', e: 'eraser', s: 'stamp', t: 'text', l: 'shape', v: 'select', b: 'snip', k: 'link' };
+/** The key for a tool, as a tooltip shows it. */
+export const toolKey = (tool: Tool) => Object.keys(TOOL_KEYS).find((key) => TOOL_KEYS[key] === tool)?.toUpperCase();
+
 export type ShapeKind = 'line' | 'arrow' | 'rect' | 'ellipse' | 'cresc' | 'dim';
 export type EraserMode = 'whole' | 'part';
 export type PaperMode = 'white' | 'sepia' | 'night';
