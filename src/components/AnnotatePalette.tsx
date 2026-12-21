@@ -97,8 +97,8 @@ const HINTS: Record<Tool, string> = {
   pen: '',
   highlighter: '',
   eraser: 'Drag over markings to remove them. Tap a jump link to delete it. A stylus with a side button or an eraser end erases with any tool: hold the button, or turn the stylus over.',
-  shape: 'Drag to draw. Lines and hairpins snap level when nearly straight.',
-  select: 'Circle markings to select them, or tap one. Drag to move, pull the round handle to resize. Save as stamp keeps a drawing for reuse.',
+  shape: 'Drag to draw. Lines and hairpins snap level when nearly straight. The pen and highlighter rule a line too: draw it, then hold still.',
+  select: 'Circle markings to select them, or tap one. Drag to move, pull the round handle to resize, tap a colour to recolour. Save as stamp keeps a drawing for reuse.',
   snip: 'Drag a box around bars to copy them, markings included. Then paste them on another page.',
   text: 'Tap the page to type. Drag text to move it, tap it to edit.',
   stamp: 'Tap the page to place the stamp. Drag a stamp to move it.',
@@ -502,6 +502,62 @@ function useIdleExit(busy: boolean) {
 }
 
 /**
+ * Undo without reaching for the palette: a tap on the page with two fingers takes back the last
+ * change, a tap with three brings it back. The hand that is not holding the stylus does it.
+ */
+function useTapUndo() {
+  useEffect(() => {
+    const down = new Map<number, { x: number; y: number }>();
+    let tap: { at: number; most: number; widest: number; ok: boolean } | null = null;
+    const press = (e: PointerEvent) => {
+      if (e.pointerType !== 'touch') return;
+      if (!down.size) tap = { at: performance.now(), most: 0, widest: 0, ok: true };
+      down.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (!tap) return;
+      tap.most = Math.max(tap.most, down.size);
+      tap.widest = Math.max(tap.widest, e.width, e.height);
+      const target = e.target as Element;
+      // Only on the page, and never from a palm that lands beside a working stylus.
+      if (!target.closest?.('.stage') || target.closest('.palette-wrap, .sel-actions, input, form') || gestures.isPalm('touch')) tap.ok = false;
+    };
+    const move = (e: PointerEvent) => {
+      const from = down.get(e.pointerId);
+      if (!from || !tap) return;
+      tap.widest = Math.max(tap.widest, e.width, e.height);
+      // Fingers that travel are zooming or moving the page.
+      if (Math.hypot(e.clientX - from.x, e.clientY - from.y) > 12) tap.ok = false;
+    };
+    const release = (e: PointerEvent) => {
+      if (!down.delete(e.pointerId) || !tap) return;
+      if (e.type === 'pointercancel') tap.ok = false;
+      if (down.size) return;
+      const { at, most, widest, ok } = tap;
+      tap = null;
+      const s = useStore.getState();
+      if (!ok || most < 2 || most > 3 || !gestures.isFingertip(widest, performance.now() - at) || !s.activeId) return;
+      const history = s.history[s.activeId];
+      if (most === 2 && history?.undo.length) {
+        s.undo();
+        s.showToast('Undone');
+      } else if (most === 3 && history?.redo.length) {
+        s.redo();
+        s.showToast('Redone');
+      }
+    };
+    document.addEventListener('pointerdown', press, true);
+    document.addEventListener('pointermove', move, true);
+    document.addEventListener('pointerup', release, true);
+    document.addEventListener('pointercancel', release, true);
+    return () => {
+      document.removeEventListener('pointerdown', press, true);
+      document.removeEventListener('pointermove', move, true);
+      document.removeEventListener('pointerup', release, true);
+      document.removeEventListener('pointercancel', release, true);
+    };
+  }, []);
+}
+
+/**
  * A small tab at the palette's edge that brings the palette back without drawing, to change tool
  * before the next mark. Only someone marking with a stylus sees it, and only while the bars are
  * hidden: with the bars showing, Annotate is right there.
@@ -542,7 +598,9 @@ export function AnnotatePalette() {
 
   const highlighting = tool === 'highlighter';
   const current = highlighting ? highlightColor : inkColor;
-  const coloured = tool !== 'eraser' && tool !== 'link' && tool !== 'select' && tool !== 'snip';
+  // With markings selected, a colour is for them.
+  const selected = useStore((s) => !!s.selection);
+  const coloured = tool === 'select' ? selected : tool !== 'eraser' && tool !== 'link' && tool !== 'snip';
   // Three colours within reach, in places that never move. Each holds whatever colour was last chosen for it from the full set.
   const quickColors = [...useStore((s) => (highlighting ? s.highlightSlots : s.inkSlots))];
   // A colour restored from somewhere else shows in the last place while it is in use.
@@ -554,6 +612,7 @@ export function AnnotatePalette() {
   const closePop = useRef(() => setPop(null)).current;
   useEffect(() => setPop(null), [tool]);
   useIdleExit(pop !== null);
+  useTapUndo();
 
   // A palm resting beside the stylus must not press a button. The stylus itself always may.
   const palm = useRef(false);
@@ -621,10 +680,10 @@ export function AnnotatePalette() {
           <Icon name="more" />
         </button>
         <span className="palette-rule" />
-        <button className="icon-btn" aria-label="Undo" disabled={!history?.undo.length} onClick={undo}>
+        <button className="icon-btn" aria-label="Undo" data-tip="Undo. Or tap the page with two fingers" disabled={!history?.undo.length} onClick={undo}>
           <Icon name="undo" />
         </button>
-        <button className="icon-btn" aria-label="Redo" disabled={!history?.redo.length} onClick={redo}>
+        <button className="icon-btn" aria-label="Redo" data-tip="Redo. Or tap the page with three fingers" disabled={!history?.redo.length} onClick={redo}>
           <Icon name="redo" />
         </button>
         <span className="palette-rule" />
@@ -638,13 +697,14 @@ export function AnnotatePalette() {
                 className={`swatch${on ? ' is-on' : ''}`}
                 role="radio"
                 aria-checked={on}
-                aria-label={on ? `${name}. Tap again to change this colour` : name}
-                data-tip={on ? `${name}. Tap again to change` : undefined}
-                aria-expanded={on ? pop?.kind === 'sizes' : undefined}
+                aria-label={on && isSized(tool) ? `${name}. Tap again to change this colour` : name}
+                data-tip={on && isSized(tool) ? `${name}. Tap again to change` : undefined}
+                aria-expanded={on && isSized(tool) ? pop?.kind === 'sizes' : undefined}
                 disabled={!coloured}
                 style={{ '--swatch': c } as React.CSSProperties}
                 // Like a tool, the colour you already have opens the full set, and what you choose there goes in this place.
-                onClick={(e) => (on ? toggle('sizes', e.currentTarget) : setColor(c))}
+                // With markings selected there is no full set to open, and the colour in use may not be theirs yet.
+                onClick={(e) => (on && isSized(tool) ? toggle('sizes', e.currentTarget) : setColor(c))}
               />
             );
           })}
