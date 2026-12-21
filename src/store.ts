@@ -337,6 +337,18 @@ export const useStore = create<State>((set, get) => {
     void db.putSetlist(next);
   };
 
+  /**
+   * Choosing a colour while markings are selected gives them that colour, in one step that undo takes back.
+   * Highlighting keeps its own colours (an ink colour would hide the notes), and a copied picture has none.
+   */
+  const recolourSelection = (color: string) => {
+    const sel = get().selection;
+    if (!sel) return;
+    const items = get().items[pageKey(sel.scoreId, sel.page)] ?? [];
+    const dyed = items.map((i) => (!sel.ids.includes(i.id) || i.type === 'image' || (i.type === 'stroke' && i.tool === 'highlighter') || i.color === color ? i : { ...i, color }));
+    if (dyed.some((item, n) => item !== items[n])) get().commitItems(sel.scoreId, sel.page, dyed);
+  };
+
   const applyStep = (scoreId: string, step: UndoStep, items: Item[]) => {
     set((s) => ({ items: { ...s.items, [pageKey(scoreId, step.page)]: items } }));
     void db.putItems(scoreId, step.page, items);
@@ -1017,6 +1029,7 @@ export const useStore = create<State>((set, get) => {
     setColor(color) {
       if (get().tool === 'highlighter') set({ highlightColor: color });
       else set({ inkColor: color });
+      recolourSelection(color);
     },
     assignColor(color) {
       const highlighting = get().tool === 'highlighter';
@@ -1029,6 +1042,7 @@ export const useStore = create<State>((set, get) => {
       if (from >= 0) slots[from] = slots[at];
       slots[at] = color;
       set(highlighting ? { highlightSlots: slots, highlightColor: color } : { inkSlots: slots, inkColor: color });
+      recolourSelection(color);
     },
     setSize(size) {
       const { tool, sizes } = get();

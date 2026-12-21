@@ -11,7 +11,8 @@ const NO_ITEMS: Item[] = [];
 const NO_LINKS: JumpLink[] = [];
 
 type Gesture =
-  | { kind: 'draw'; pointerId: number; points: number[]; pressure: number[] | null; width: number }
+  /** still: where the pointer last came to rest, on screen. ruled: held still at the end of a line, which made it straight. */
+  | { kind: 'draw'; pointerId: number; points: number[]; pressure: number[] | null; width: number; still: { x: number; y: number }; ruled: boolean }
   /** byButton: started by holding the stylus side button, so letting go of it goes back to drawing. */
   | { kind: 'erase'; pointerId: number; part: boolean; working: Item[]; changed: boolean; byButton: boolean }
   | { kind: 'shape'; pointerId: number; x0: number; y0: number; points: number[] }
@@ -36,6 +37,9 @@ interface Props {
   /** CSS pixels per PDF point at zoom 1. */
   cssScale: number;
 }
+
+/** Holding the pen still this long at the end of a line rules it straight. */
+const HOLD_MS = 600;
 
 /** True when the stylus side button is held, or the stylus is turned over to its eraser end. */
 const penEraserButton = (e: { pointerType: string; buttons: number }) => e.pointerType === 'pen' && (e.buttons & 2 || e.buttons & 32) !== 0;
@@ -142,8 +146,37 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
       filled: pressured,
       d: '',
     });
-    return { kind: 'draw', pointerId: e.pointerId, points: [p.x, p.y], pressure: pressured ? [Math.max(0.05, e.pressure || 0.5)] : null, width };
+    return { kind: 'draw', pointerId: e.pointerId, points: [p.x, p.y], pressure: pressured ? [Math.max(0.05, e.pressure || 0.5)] : null, width, still: { x: e.clientX, y: e.clientY }, ruled: false };
   };
+
+  /**
+   * Draw a line, hold still, and it is ruled straight: a bar line, a bracket or a highlighted bar without
+   * changing tool. Only a line that was already close to straight, so a slur or a circle is left as drawn.
+   * From then on the stroke follows the pen like a ruler, until it lifts.
+   */
+  const holdTimer = useRef(0);
+  const rule = (g: Extract<Gesture, { kind: 'draw' }>) => {
+    if (gesture.current !== g || g.ruled || !svgRef.current) return;
+    const pts = g.points;
+    const n = pts.length;
+    const perPx = pt.w / svgRef.current.getBoundingClientRect().width;
+    const dx = pts[n - 2] - pts[0];
+    const dy = pts[n - 1] - pts[1];
+    const chord = Math.hypot(dx, dy);
+    if (n < 6 || chord < 24 * perPx) return;
+    let bow = 0;
+    let travelled = 0;
+    for (let i = 2; i < n; i += 2) {
+      bow = Math.max(bow, Math.abs((pts[i] - pts[0]) * dy - (pts[i + 1] - pts[1]) * dx) / chord);
+      travelled += Math.hypot(pts[i] - pts[i - 2], pts[i + 1] - pts[i - 1]);
+    }
+    if (bow > Math.max(3 * perPx, chord * 0.07) || travelled > chord * 1.2) return;
+    g.ruled = true;
+    g.pressure = null;
+    g.points = shapePoints('line', pts[0], pts[1], pts[n - 2], pts[n - 1]);
+    setLive((now) => now && { ...now, filled: false, d: polylineD(g.points) });
+  };
+  useEffect(() => () => window.clearTimeout(holdTimer.current), []);
 
   // The line being drawn is redrawn once a frame, however many times the stylus reports in between:
   // working out its outline again for every report would be several times the work for nothing more on screen.
@@ -152,7 +185,7 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
     liveFrame.current = 0;
     const g = gesture.current;
     if (g?.kind !== 'draw') return;
-    liveRef.current?.setAttribute('d', g.pressure ? polygonD(inkOutline(g.points, g.pressure, g.width)) : pathD(g.points));
+    liveRef.current?.setAttribute('d', g.ruled ? polylineD(g.points) : g.pressure ? polygonD(inkOutline(g.points, g.pressure, g.width)) : pathD(g.points));
   };
   useEffect(() => () => cancelAnimationFrame(liveFrame.current), []);
 
@@ -166,7 +199,7 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
   const finishDraw = (g: Extract<Gesture, { kind: 'draw' }>) => {
     if (!live) return;
     const round = (n: number) => Math.round(n * 100) / 100;
-    const stroke: StrokeItem = tag({ id: uid(), type: 'stroke', tool: live.tool, color: live.color, width: live.width, points: g.points.map(round) });
+    const stroke: StrokeItem = tag({ id: uid(), type: 'stroke', tool: live.tool, color: live.color, width: live.width, points: g.points.map(round), ...(g.ruled ? { straight: true } : {}) });
     // Keep pressure only when it actually varied (some styluses report a constant value).
     if (g.pressure && Math.max(...g.pressure) - Math.min(...g.pressure) > 0.04) stroke.pressure = g.pressure.map(round);
     commit([...itemsRef.current, stroke]);
@@ -396,13 +429,24 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
       const rect = svgRef.current!.getBoundingClientRect();
       const kx = pt.w / rect.width;
       const ky = pt.h / rect.height;
-      for (const ev of events.length ? events : [e.nativeEvent]) {
-        const x = (ev.clientX - rect.left) * kx;
-        const y = (ev.clientY - rect.top) * ky;
-        const n = g.points.length;
-        if (Math.hypot(x - g.points[n - 2], y - g.points[n - 1]) > 0.35) {
-          g.points.push(x, y);
-          g.pressure?.push(Math.max(0.05, ev.pressure || 0.5));
+      if (g.ruled) {
+        // A ruled line keeps its start and follows the pen with its end.
+        g.points = shapePoints('line', g.points[0], g.points[1], (e.clientX - rect.left) * kx, (e.clientY - rect.top) * ky);
+      } else {
+        for (const ev of events.length ? events : [e.nativeEvent]) {
+          const x = (ev.clientX - rect.left) * kx;
+          const y = (ev.clientY - rect.top) * ky;
+          const n = g.points.length;
+          if (Math.hypot(x - g.points[n - 2], y - g.points[n - 1]) > 0.35) {
+            g.points.push(x, y);
+            g.pressure?.push(Math.max(0.05, ev.pressure || 0.5));
+          }
+        }
+        // Resting is staying within a few pixels: a held stylus never keeps perfectly still.
+        if (Math.hypot(e.clientX - g.still.x, e.clientY - g.still.y) > 3) {
+          g.still = { x: e.clientX, y: e.clientY };
+          window.clearTimeout(holdTimer.current);
+          holdTimer.current = window.setTimeout(() => rule(g), HOLD_MS);
         }
       }
       liveFrame.current ||= requestAnimationFrame(paintLive);
