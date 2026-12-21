@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { gestures } from '../gestures';
-import { bounds, eraseFromStroke, hits, inkOutline, itemsInLasso, pathD, polygonD, polylineD, shapePoints, unionBounds, type Box } from '../geometry';
+import { bounds, eraseFromStroke, hits, textWidth, inkOutline, itemsInLasso, pathD, polygonD, polylineD, shapePoints, unionBounds, type Box } from '../geometry';
 import { loadDoc } from '../pdf';
 import { ERASER_RADII, HIGHLIGHT_WIDTHS, MEDIUM, PEN_WIDTHS, STAMP_SIZES, TEXT_SIZES, moveItem, pageKey, scaleItem, useStore } from '../store';
 import { DEFAULT_LAYER, layerOf, layersOf, scaleMarks, uid, type ImageItem, type Item, type JumpLink, type StrokeItem } from '../types';
@@ -18,7 +18,8 @@ type Gesture =
   | { kind: 'shape'; pointerId: number; x0: number; y0: number; points: number[] }
   | { kind: 'lasso'; pointerId: number; points: number[] }
   | { kind: 'snip'; pointerId: number; x0: number; y0: number; x1: number; y1: number }
-  | { kind: 'move'; pointerId: number; ids: string[]; x0: number; y0: number; dx: number; dy: number }
+  /** grabbed: picked up by holding the pen on it, so it is let go of (unselected) when the pen lifts. */
+  | { kind: 'move'; pointerId: number; ids: string[]; x0: number; y0: number; dx: number; dy: number; grabbed?: boolean }
   | { kind: 'scale'; pointerId: number; ids: string[]; box: Box; k: number };
 
 interface Editor {
@@ -40,6 +41,8 @@ interface Props {
 
 /** Holding the pen still this long at the end of a line rules it straight. */
 const HOLD_MS = 600;
+/** Holding the pen still this long on a marking, before drawing anything, picks it up to move it. */
+const GRAB_MS = 450;
 
 /** True when the stylus side button is held, or the stylus is turned over to its eraser end. */
 const penEraserButton = (e: { pointerType: string; buttons: number }) => e.pointerType === 'pen' && (e.buttons & 2 || e.buttons & 32) !== 0;
@@ -93,6 +96,8 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
   const gesture = useRef<Gesture | null>(null);
   /** A press that has not turned into a gesture: it may end as a tap. */
   const press = useRef<{ pointerId: number; x: number; y: number; at: number } | null>(null);
+  /** The text editor was open when this press began: the tap closes it rather than starting another. */
+  const closingEditor = useRef(false);
   /** A touch that stylus-only mode kept away from the ink. */
   const blockedTouch = useRef<number | null>(null);
 
@@ -133,7 +138,7 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
     if (useStore.getState().penErasing !== held) useStore.setState({ penErasing: held });
   };
 
-  const startDraw = (tool: 'pen' | 'highlighter', e: { pointerId: number; pointerType: string; pressure: number; clientX: number; clientY: number }): Gesture => {
+  const startDraw = (tool: 'pen' | 'highlighter', e: { pointerId: number; pointerType: string; pressure: number; clientX: number; clientY: number }): Extract<Gesture, { kind: 'draw' }> => {
     const s = useStore.getState();
     const p = toPage(e);
     const highlighter = tool === 'highlighter';
@@ -177,6 +182,26 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
     setLive((now) => now && { ...now, filled: false, d: polylineD(g.points) });
   };
   useEffect(() => () => window.clearTimeout(holdTimer.current), []);
+
+  /**
+   * Press and hold on a marking with the pen or highlighter, and it is picked up: drag it where it
+   * belongs and lift, without going to Select and back. Only a pen that has not drawn anything yet,
+   * so a slow start to a stroke over existing ink still draws.
+   */
+  const grabTimer = useRef(0);
+  const grab = (g: Extract<Gesture, { kind: 'draw' }>) => {
+    if (gesture.current !== g || g.ruled || !svgRef.current) return;
+    const perPx = pt.w / svgRef.current.getBoundingClientRect().width;
+    const [x0, y0] = g.points;
+    for (let i = 2; i < g.points.length; i += 2) if (Math.hypot(g.points[i] - x0, g.points[i + 1] - y0) > 4 * perPx) return;
+    const hit = [...itemsRef.current].reverse().find((item) => hits(item, x0, y0, 6 * perPx));
+    if (!hit) return;
+    window.clearTimeout(holdTimer.current);
+    setLive(null);
+    useStore.getState().setSelection({ scoreId, page, ids: [hit.id] });
+    gesture.current = { kind: 'move', pointerId: g.pointerId, ids: [hit.id], x0, y0, dx: 0, dy: 0, grabbed: true };
+  };
+  useEffect(() => () => window.clearTimeout(grabTimer.current), []);
 
   // The line being drawn is redrawn once a frame, however many times the stylus reports in between:
   // working out its outline again for every report would be several times the work for nothing more on screen.
@@ -274,6 +299,7 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
       return true;
     }
     if (s.tool === 'text') {
+      if (closingEditor.current) return true;
       const hit = [...itemsRef.current].reverse().find((item) => item.type === 'text' && hits(item, p.x, p.y, 4 * p.perPx));
       if (hit && hit.type === 'text') setEditor({ id: hit.id, x: hit.x, y: hit.y, text: hit.text, size: hit.size, color: hit.color });
       else setEditor({ id: null, x: p.x, y: p.y, text: '', size: TEXT_SIZES[s.sizes.text] * markScale, color: s.inkColor });
@@ -342,6 +368,7 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
       gestures.penDown();
     }
     if (gesture.current) return;
+    closingEditor.current = editor !== null;
     if (e.pointerType === 'touch' && s.annotating && s.settings.stylusOnly) {
       // Stylus-only: a finger or palm never reaches the ink. The viewer still gets the touch for zooming and swiping.
       blockedTouch.current = e.pointerId;
@@ -361,7 +388,10 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
     const tool = byButton ? 'eraser' : s.tool;
 
     if (tool === 'pen' || tool === 'highlighter') {
-      started = startDraw(tool, e);
+      const draw = startDraw(tool, e);
+      started = draw;
+      window.clearTimeout(grabTimer.current);
+      grabTimer.current = window.setTimeout(() => grab(draw), GRAB_MS);
     } else if (tool === 'eraser') {
       started = startErase(e, byButton);
     } else if (tool === 'shape') {
@@ -548,6 +578,8 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
       if (box.x1 - box.x0 > 8 && box.y1 - box.y0 > 8) void finishSnip(box);
     } else if (g.kind === 'move') {
       if (g.dx || g.dy) commit(current.map((item) => (g.ids.includes(item.id) ? moveItem(item, g.dx, g.dy) : item)));
+      // Picked up with the pen: put down and let go, ready to draw again.
+      if (g.grabbed) s.setSelection(null);
     } else if (g.kind === 'scale') {
       if (g.k !== 1) commit(current.map((item) => (g.ids.includes(item.id) ? scaleItem(item, g.k, g.box.x0, g.box.y0) : item)));
     }
@@ -563,9 +595,21 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
     resetLive();
   };
 
+  /** The box grows with what is typed: as many rows as lines, as wide as the longest. */
+  const fitEditor = (el: HTMLTextAreaElement) => {
+    const lines = el.value.split('\n');
+    el.rows = lines.length;
+    const size = parseFloat(el.style.fontSize) || 16;
+    el.style.width = `${Math.ceil(Math.max(...lines.map((line) => textWidth(line, size)))) + 16}px`;
+  };
+
   const commitEditor = (value: string) => {
     if (!editor) return;
-    const text = value.trim();
+    // Spaces at line ends and empty lines at either end are dropped; empty lines between are kept.
+    const lines = value.split('\n').map((line) => line.trimEnd());
+    while (lines.length && !lines[0]) lines.shift();
+    while (lines.length && !lines[lines.length - 1]) lines.pop();
+    const text = lines.join('\n').trimStart();
     const current = itemsRef.current;
     if (editor.id) {
       const existing = current.find((item) => item.id === editor.id);
@@ -705,12 +749,17 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
         </form>
       )}
       {editor && (
-        <input
+        <textarea
           className="text-editor"
           autoFocus
           defaultValue={editor.text}
           aria-label="Text annotation"
-          placeholder="Type, then press Enter"
+          placeholder="Type. Return starts a new line"
+          rows={editor.text.split('\n').length}
+          ref={(el) => {
+            if (el) fitEditor(el);
+          }}
+          onInput={(e) => fitEditor(e.currentTarget)}
           style={{
             left: `${(editor.x / pt.w) * 100}%`,
             top: `${(editor.y / pt.h) * 100}%`,
@@ -723,7 +772,8 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
           onBlur={(e) => commitEditor(e.currentTarget.value)}
           onKeyDown={(e) => {
             e.stopPropagation();
-            if (e.key === 'Enter') e.currentTarget.blur();
+            // Return is a new line; with Ctrl or Cmd it finishes, as does tapping anywhere else.
+            if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) e.currentTarget.blur();
             if (e.key === 'Escape') setEditor(null);
           }}
         />

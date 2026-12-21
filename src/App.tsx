@@ -13,8 +13,10 @@ import { TopBar } from './components/TopBar';
 import { Viewer } from './components/Viewer';
 import { Cover } from './components/Cover';
 import { isPdf, pickPdfs } from './files';
+import { receiveFiles } from './openWith';
 import { usePresence } from './presence';
 import { useStore } from './store';
+import { TOOL_KEYS } from './types';
 import { useSeamlessSwitch } from './viewerSwap';
 
 /** Performance lock: a small lock in the corner. Press and hold it to unlock, so a stray tap cannot. */
@@ -316,7 +318,7 @@ export default function App() {
   useSeamlessSwitch(stageRef, coverRef);
 
   useEffect(() => {
-    void useStore.getState().init();
+    void useStore.getState().init().then(receiveFiles);
   }, []);
 
   // Keyboard and Bluetooth page-turn pedals (which send arrow or page keys).
@@ -355,6 +357,19 @@ export default function App() {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       // Space and Enter belong to a focused button; everywhere else they turn the page.
       if ((e.key === ' ' || e.key === 'Enter') && target?.closest('button')) return;
+      // A key for each tool, which also starts annotating, and 1 to 3 for the colours on the palette.
+      const keyTool = TOOL_KEYS[e.key.toLowerCase()];
+      if (keyTool && s.activeId && !s.panel && !e.repeat) {
+        e.preventDefault();
+        if (!s.annotating) s.setAnnotating(true);
+        s.setTool(keyTool);
+        return;
+      }
+      if (s.annotating && ['1', '2', '3'].includes(e.key)) {
+        const slots = s.tool === 'highlighter' ? s.highlightSlots : s.inkSlots;
+        if (s.tool !== 'eraser' && s.tool !== 'snip' && s.tool !== 'link' && (s.tool !== 'select' || s.selection)) s.setColor(slots[Number(e.key) - 1]);
+        return;
+      }
       switch (e.key) {
         case ' ':
         case 'Enter':

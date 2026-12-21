@@ -4,9 +4,9 @@
  * press does not also activate the button.
  *
  * The text is the button's `data-tip`, or else the first sentence of its
- * `aria-label`.
+ * `aria-label`, followed by its key when it has one.
  */
-const TARGETS = '.icon-btn, .tab-add, .tab-close, .tab-list, .swatch, .size-btn, .stamp-btn, [data-tip]';
+const TARGETS = '.icon-btn, .tab-add, .tab-close, .tab-list, .swatch, .size-btn, .stamp-btn, [data-tip], [aria-keyshortcuts]';
 const HOVER_MS = 550;
 const HOLD_MS = 500;
 const LINGER_MS = 1500;
@@ -23,7 +23,12 @@ export function installTooltips() {
   let held = false;
   let downAt = { x: 0, y: 0 };
 
-  const labelOf = (el: Element) => el.getAttribute('data-tip') ?? (el.getAttribute('aria-label') ?? '').split('. ')[0];
+  const labelOf = (el: Element) => {
+    const label = el.getAttribute('data-tip') ?? (el.getAttribute('aria-label') ?? '').split('. ')[0];
+    // A key that does the same, for a tablet with a keyboard.
+    const key = el.getAttribute('aria-keyshortcuts');
+    return label && key ? `${label} (${key})` : label;
+  };
 
   const show = (el: Element) => {
     const label = labelOf(el);

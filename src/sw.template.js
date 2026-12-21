@@ -3,6 +3,8 @@ const VERSION = '__VERSION__';
 const PRECACHE = "__PRECACHE__";
 const CACHE = `volti-${VERSION}`;
 const RUNTIME = 'volti-runtime';
+/** PDFs shared to Volti, kept until the app takes them (see openWith.ts). */
+const SHARED = 'volti-shared';
 const scope = self.registration.scope;
 
 self.addEventListener('install', (event) => {
@@ -21,7 +23,7 @@ self.addEventListener('activate', (event) => {
       .then((keys) =>
         Promise.all(
           // Also clears caches left by the app's working name, Leggio.
-          keys.filter((k) => /^(volti|leggio)-/.test(k) && k !== CACHE && k !== RUNTIME).map((k) => caches.delete(k)),
+          keys.filter((k) => /^(volti|leggio)-/.test(k) && k !== CACHE && k !== RUNTIME && k !== SHARED).map((k) => caches.delete(k)),
         ),
       )
       .then(() => self.clients.claim()),
@@ -30,6 +32,27 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   const request = event.request;
+  // Volti chosen in the share sheet: keep the PDFs, then open the app, which takes them.
+  if (request.method === 'POST' && request.url === new URL('share-target', scope).href) {
+    event.respondWith(
+      (async () => {
+        try {
+          const form = await request.formData();
+          const cache = await caches.open(SHARED);
+          let n = 0;
+          for (const file of form.getAll('scores')) {
+            if (typeof file === 'string') continue;
+            const headers = { 'content-type': file.type || 'application/pdf', 'x-name': encodeURIComponent(file.name) };
+            await cache.put(new URL(`shared/${Date.now()}-${n++}`, scope).href, new Response(file, { headers }));
+          }
+        } catch {
+          /* Nothing usable was shared: the app just opens. */
+        }
+        return Response.redirect(new URL('?shared=1', scope).href, 303);
+      })(),
+    );
+    return;
+  }
   if (request.method !== 'GET' || !request.url.startsWith(scope)) return;
   event.respondWith(
     (async () => {
