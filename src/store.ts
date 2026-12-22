@@ -5,8 +5,11 @@ import { PasswordDeclined, forgetDoc, inspectPdf, loadDoc, pageSize, releaseDoc 
 import { findPlace } from './places';
 import { carriesOn } from './carry';
 import { forgetCover } from './covers';
+import { rebase } from './merge';
+import { recallSession, rememberSession } from './session';
 import { STAMP_BY_KIND } from './stamps';
-import { DEFAULT_LAYER, layersOf, uid, type CustomStamp, type Layer, type Bookmark, type EraserMode, type Item, type JumpLink, type PagePoint, type Position, type Score, type Setlist, type Settings, type ShapeKind, type Tool, type Flag, type Place } from './types';
+import { createKeeper, type Shown } from './sync';
+import { DEFAULT_LAYER, layerOf, layersOf, uid, type CustomStamp, type Layer, type Bookmark, type EraserMode, type Item, type JumpLink, type PagePoint, type Position, type Score, type Setlist, type Settings, type ShapeKind, type Tool, type Flag, type Place } from './types';
 
 export const INK_COLORS = ['#1f2023', '#c8362b', '#2456c9', '#1d8a4e', '#8a3fc9'];
 export const HIGHLIGHT_COLORS = ['#ffd60a', '#ff9a3d', '#62d874', '#5cbcff', '#ff7ab8'];
@@ -72,12 +75,12 @@ const SOFTWARE_TEXT = /untitled|microsoft word|\bscan|\b(user|admin|owner|unknow
 const written = (text: string) => text.length >= 2 && text.length <= 80 && !SOFTWARE_TEXT.test(text);
 
 /** Scores deleted moments ago: each entry finishes the deletion, unless it is undone first. */
-const pendingDeletes = new Map<string, () => void>();
+const pendingDeletes = new Map<string, { commit(): void; cancel(): void }>();
 const UNDO_MS = 7000;
 
 /** Finish every deletion that is still waiting for a possible undo. */
 export function flushDeletes() {
-  [...pendingDeletes.values()].forEach((commit) => commit());
+  [...pendingDeletes.values()].forEach(({ commit }) => commit());
 }
 
 function moved<T>(list: T[], from: number, to: number): T[] {
@@ -86,6 +89,10 @@ function moved<T>(list: T[], from: number, to: number): T[] {
   next.splice(to, 0, ...next.splice(from, 1));
   return next;
 }
+
+const without = <T,>(record: Record<string, T>, key: string): Record<string, T> => Object.fromEntries(Object.entries(record).filter(([k]) => k !== key));
+/** Let go of a score's markings and undo steps. */
+const withoutPages = (s: Pick<State, 'items' | 'history'>, scoreId: string) => ({ items: Object.fromEntries(Object.entries(s.items).filter(([k]) => !k.startsWith(`${scoreId}:`))), history: without(s.history, scoreId) });
 
 export const pageKey = (scoreId: string, page: number) => `${scoreId}:${page}`;
 
@@ -285,7 +292,8 @@ export interface State {
   applyPen(pen: Partial<Record<string, unknown>>): void;
 
   loadItems(scoreId: string, page: number): Promise<void>;
-  commitItems(scoreId: string, page: number, items: Item[]): void;
+  /** Save a page's markings. `from` is what `items` was made from, when that may not be what is on the page by now. */
+  commitItems(scoreId: string, page: number, items: Item[], from?: Item[]): void;
   undo(): void;
   redo(): void;
   setSelection(selection: Selection | null): void;
@@ -361,13 +369,46 @@ const QUICK_SLOTS = 3;
 type PenSetup = Pick<State, (typeof PEN_KEYS)[number]>;
 
 export const useStore = create<State>((set, get) => {
-  const saveScore = (id: string, patch: Partial<Score>) => {
+  const saveScore = (id: string, patch: Partial<Score>, quiet = false) => {
     const score = get().scores[id];
     if (!score) return;
     const next = { ...score, ...patch };
     set((s) => ({ scores: { ...s.scores, [id]: next } }));
-    void db.putScore(next);
+    keeper.saveScore(score, next, quiet);
   };
+
+  /** Stores what is changed below, and shows what other windows change. */
+  const keeper = createKeeper({
+    get,
+    set: (patch: (shown: Shown) => Partial<Shown>) => set(patch),
+    isLeaving: (id) => pendingDeletes.has(id),
+    scoreGone(id) {
+      // It cannot be brought back here either: its file is no longer stored.
+      pendingDeletes.get(id)?.cancel();
+      const score = get().scores[id];
+      if (!score) return;
+      const wasOpen = get().tabs.includes(id);
+      get().closeTab(id);
+      set((s) => ({ ...withoutPages(s, id), scores: without(s.scores, id), setlists: s.setlists.map((x) => (x.scoreIds.includes(id) ? { ...x, scoreIds: x.scoreIds.filter((y) => y !== id) } : x)) }));
+      if (wasOpen) get().showToast(`“${score.name}” was deleted in another window.`);
+    },
+    scoreChanging(before, after) {
+      const layers = new Set(layersOf(after).map((l) => l.id));
+      const { id } = before;
+      if ((after.rev ?? 0) !== (before.rev ?? 0)) {
+        // Its pages were edited, or replaced from a backup.
+        forgetDoc(id);
+        set((s) => ({ ...withoutPages(s, id), positions: { ...s.positions, [id]: { page: Math.min(s.positions[id]?.page ?? 1, after.pageCount), half: false } } }));
+      } else if (layersOf(before).some((l) => !layers.has(l.id))) {
+        // Undo would bring back markings on a layer that no longer exists.
+        set((s) => ({ history: without(s.history, id) }));
+      }
+    },
+    warn(text) {
+      get().showToast(text, get().locked ? undefined : { label: 'Library', run: () => get().setPanel('library') });
+    },
+    say: (text) => get().showToast(text),
+  });
 
   /** Keep the folder list: the names given, without repeats, in the order they were made. */
   const saveFolders = (names: string[]) => {
@@ -375,7 +416,7 @@ export const useStore = create<State>((set, get) => {
     const now = get().folders;
     if (next.length === now.length && next.every((f, i) => f === now[i])) return;
     set({ folders: next });
-    void db.setValue('folders', next);
+    keeper.saveShared('folders', now, next);
   };
   /** Every tag on a score is a folder, so ones that arrive with a backup or an older library join the list. */
   const syncFolders = () => saveFolders([...get().folders, ...Object.values(get().scores).flatMap((s) => s.tags ?? [])]);
@@ -385,7 +426,7 @@ export const useStore = create<State>((set, get) => {
     if (!current) return;
     const next = change(current);
     set((s) => ({ setlists: s.setlists.map((x) => (x.id === id ? next : x)) }));
-    void db.putSetlist(next);
+    keeper.saveSetlist(id, current, next);
   };
 
   /**
@@ -410,9 +451,45 @@ export const useStore = create<State>((set, get) => {
       set({ passwordAsk: { fileName, wrong, answer } });
     });
 
-  const applyStep = (scoreId: string, step: UndoStep, items: Item[]) => {
+  /**
+   * Take the last step back, or make it again. Only markings that are still as the step left them are touched, so what
+   * another window did since stays. A step with nothing left to do is passed over. When a step is about a page that has not been
+   * read yet, nothing is done and the page is given back.
+   */
+  const retrace = (scoreId: string, steps: UndoStep[], back: boolean): { rest: UndoStep[]; step: UndoStep | null } | number => {
+    for (let n = steps.length; n > 0; n--) {
+      const step = steps[n - 1];
+      if (!keeper.isLoaded(scoreId, step.page)) return step.page;
+      const now = get().items[pageKey(scoreId, step.page)];
+      const items = back ? rebase(now, step.after, step.before, true) : rebase(now, step.before, step.after, true);
+      if (items === now) continue;
+      applyStep(scoreId, step, now, items);
+      return { rest: steps.slice(0, n - 1), step };
+    }
+    return { rest: [], step: null };
+  };
+
+  /** Undo or redo, once the page it is about has been read. */
+  const takeStep = (back: boolean) => {
+    const { activeId, history } = get();
+    const h = activeId ? history[activeId] : undefined;
+    const steps = back ? h?.undo : h?.redo;
+    if (!activeId || !h || !steps?.length) return;
+    const taken = retrace(activeId, steps, back);
+    if (typeof taken === 'number') {
+      void keeper.loadPage(activeId, taken).then(() => {
+        if (keeper.isLoaded(activeId, taken) && get().activeId === activeId) takeStep(back);
+      });
+      return;
+    }
+    const other = back ? h.redo : h.undo;
+    const others = taken.step ? [...other, taken.step] : other;
+    set((s) => ({ history: { ...s.history, [activeId]: back ? { undo: taken.rest, redo: others } : { undo: others, redo: taken.rest } } }));
+  };
+
+  const applyStep = (scoreId: string, step: UndoStep, before: Item[], items: Item[]) => {
     set((s) => ({ items: { ...s.items, [pageKey(scoreId, step.page)]: items } }));
-    void db.putItems(scoreId, step.page, items);
+    keeper.savePage(scoreId, step.page, before, items);
     const position = get().positions[scoreId];
     const visible = position && (position.page === step.page || (get().spread && Math.abs(position.page - step.page) <= 1));
     if (!visible) get().setPosition(scoreId, { page: step.page, half: false });
@@ -465,6 +542,8 @@ export const useStore = create<State>((set, get) => {
     flash: null,
     openNote: null,
     setOpenNote(openNote) {
+      // What is written is put on the page when the card closes, so there has to be a page to put it on.
+      if (openNote?.kind === 'note') keeper.startPage(openNote.scoreId, openNote.page);
       set({ openNote });
     },
     passwordAsk: null,
@@ -491,7 +570,7 @@ export const useStore = create<State>((set, get) => {
       const [scoreList, setlists, session, settings, customStamps, lastBackupAt, backupSnoozedUntil, gestureHintSeen] = await Promise.all([
         db.getScores(),
         db.getSetlists(),
-        db.getValue<{ tabs: string[]; activeId: string | null }>('session'),
+        recallSession(),
         db.getValue<Partial<Settings>>('settings'),
         db.getValue<CustomStamp[]>('customStamps'),
         db.getValue<number>('lastBackupAt'),
@@ -504,13 +583,14 @@ export const useStore = create<State>((set, get) => {
       const activeId = session?.activeId && tabs.includes(session.activeId) ? session.activeId : (tabs[0] ?? null);
       // Start opening the score on the stand now, while the screen is being put together, rather than after.
       if (activeId) void loadDoc(activeId).catch(() => {});
-      const positions = Object.fromEntries(scoreList.map((s) => [s.id, { page: s.lastPage || 1, half: false }]));
+      const positions = Object.fromEntries(scoreList.map((s) => [s.id, { page: Math.min(session?.pages?.[s.id] ?? (s.lastPage || 1), s.pageCount), half: false }]));
       set({ ready: true, scores, setlists, tabs, activeId, positions, settings: { ...DEFAULT_SETTINGS, ...settings }, customStamps: customStamps ?? [] });
       set({ lastBackupAt: lastBackupAt ?? null, backupSnoozedUntil: backupSnoozedUntil ?? 0, gestureHintSeen: !!gestureHintSeen });
       // The pen as it was left: tool, colours and each tool's size.
       if (pen) get().applyPen(pen);
       set({ folders: folders ?? [] });
       syncFolders();
+      keeper.start();
     },
 
     async importFiles(files) {
@@ -535,6 +615,7 @@ export const useStore = create<State>((set, get) => {
           };
           await db.putFile(score.id, buffer);
           await db.putScore(score);
+          keeper.tell(`score:${score.id}`);
           set((s) => ({
             scores: { ...s.scores, [score.id]: score },
             positions: { ...s.positions, [score.id]: { page: 1, half: false } },
@@ -561,7 +642,7 @@ export const useStore = create<State>((set, get) => {
     openScore(id) {
       if (!get().scores[id]) return;
       set((s) => ({ tabs: s.tabs.includes(id) ? s.tabs : [...s.tabs, id], activeId: id, panel: null, selection: null }));
-      saveScore(id, { openedAt: Date.now() });
+      saveScore(id, { openedAt: Date.now() }, true);
     },
 
     closeTab(id) {
@@ -581,7 +662,7 @@ export const useStore = create<State>((set, get) => {
     setActive(id) {
       if (!get().tabs.includes(id)) return;
       set({ activeId: id, selection: null, pendingLink: get().pendingLink?.scoreId === id ? get().pendingLink : null });
-      if (Date.now() - (get().scores[id]?.openedAt ?? 0) > 60_000) saveScore(id, { openedAt: Date.now() });
+      if (Date.now() - (get().scores[id]?.openedAt ?? 0) > 60_000) saveScore(id, { openedAt: Date.now() }, true);
     },
 
     moveTab(from, to) {
@@ -602,7 +683,7 @@ export const useStore = create<State>((set, get) => {
       const half = position.half && page < score.pageCount;
       set((s) => ({ positions: { ...s.positions, [scoreId]: { page, half } } }));
       if (get().selection?.scoreId === scoreId && get().selection?.page !== page && !(get().spread && Math.abs((get().selection?.page ?? 0) - page) <= 1)) set({ selection: null });
-      if (score.lastPage !== page) saveScore(scoreId, { lastPage: page });
+      if (score.lastPage !== page) saveScore(scoreId, { lastPage: page }, true);
     },
 
     goTo(page) {
@@ -652,13 +733,9 @@ export const useStore = create<State>((set, get) => {
     },
 
     async pagesEdited(scoreId) {
-      forgetDoc(scoreId);
+      // The score's new revision shows its old pages, markings and undo steps are out of date.
       await get().reloadLibrary();
-      set((s) => {
-        const history = { ...s.history };
-        delete history[scoreId];
-        return { history, selection: null };
-      });
+      set((s) => ({ history: without(s.history, scoreId), selection: null }));
     },
 
     setActiveLayer(scoreId, id) {
@@ -687,37 +764,39 @@ export const useStore = create<State>((set, get) => {
     },
 
     async removeLayer(scoreId, id) {
-      const score = get().scores[scoreId];
-      if (!score || id === DEFAULT_LAYER) return;
+      if (!get().scores[scoreId] || id === DEFAULT_LAYER) return;
+      const strip = (page: number, items: Item[]) => {
+        const kept = items.filter((i) => layerOf(i) !== id);
+        if (kept.length < items.length) keeper.savePage(scoreId, page, items, kept);
+        return kept.length < items.length ? kept : items;
+      };
+      // The pages not read yet, then those on screen, with what has not been stored yet.
       const records = await db.getAllItems(scoreId);
-      await db.replaceAllItems(
-        scoreId,
-        records.map((r) => ({ page: r.page, items: r.items.filter((i) => (i.layer ?? DEFAULT_LAYER) !== id) })),
-      );
+      const score = get().scores[scoreId];
+      if (!score) return;
+      for (const r of records) if (!keeper.isLoaded(scoreId, r.page)) strip(r.page, r.items);
+      const items = Object.fromEntries(Object.entries(get().items).map(([k, v]) => [k, k.startsWith(`${scoreId}:`) ? strip(Number(k.slice(scoreId.length + 1)), v) : v]));
       saveScore(scoreId, {
         layers: layersOf(score).filter((l) => l.id !== id),
         activeLayer: score.activeLayer === id ? DEFAULT_LAYER : score.activeLayer,
       });
-      set((s) => {
-        const items = Object.fromEntries(Object.entries(s.items).filter(([k]) => !k.startsWith(`${scoreId}:`)));
-        const history = { ...s.history };
-        delete history[scoreId];
-        return { items, history, selection: null };
-      });
+      set((s) => ({ items, history: without(s.history, scoreId), selection: null }));
     },
 
     saveCustomStamp(name, items) {
       const stamp: CustomStamp = { id: uid(), name: name.trim() || 'My stamp', items };
-      const customStamps = [...get().customStamps, stamp];
+      const before = get().customStamps;
+      const customStamps = [...before, stamp];
       set({ customStamps, stampKind: `custom:${stamp.id}`, recentStamps: withRecentStamp(get().recentStamps, `custom:${stamp.id}`) });
-      void db.setValue('customStamps', customStamps);
+      keeper.saveShared('customStamps', before, customStamps);
       get().showToast(`Saved “${stamp.name}” to your stamps.`);
     },
 
     deleteCustomStamp(id) {
-      const customStamps = get().customStamps.filter((s) => s.id !== id);
+      const before = get().customStamps;
+      const customStamps = before.filter((s) => s.id !== id);
       set({ customStamps, stampKind: get().stampKind === `custom:${id}` ? 'downbow' : get().stampKind, recentStamps: get().recentStamps.filter((kind) => kind !== `custom:${id}`) });
-      void db.setValue('customStamps', customStamps);
+      keeper.saveShared('customStamps', before, customStamps);
     },
 
     setSpread(spread) {
@@ -725,9 +804,10 @@ export const useStore = create<State>((set, get) => {
     },
 
     updateSettings(patch) {
-      const settings = { ...get().settings, ...patch };
+      const before = get().settings;
+      const settings = { ...before, ...patch };
       set({ settings });
-      void db.setValue('settings', settings);
+      keeper.saveOwn('settings', before, settings);
       if (patch.halfTurns === false) {
         set((s) => ({
           positions: Object.fromEntries(Object.entries(s.positions).map(([id, p]) => [id, { ...p, half: false }])),
@@ -769,17 +849,9 @@ export const useStore = create<State>((set, get) => {
     },
 
     async reloadLibrary() {
-      const [scoreList, setlists, customStamps, folders] = await Promise.all([db.getScores(), db.getSetlists(), db.getValue<CustomStamp[]>('customStamps'), db.getValue<string[]>('folders')]);
-      if (folders?.length) saveFolders([...get().folders, ...folders]);
-      const scores = Object.fromEntries(scoreList.filter((s) => !pendingDeletes.has(s.id)).map((s) => [s.id, s]));
-      set((s) => ({
-        scores,
-        setlists,
-        customStamps: customStamps ?? [],
-        items: {},
-        positions: { ...Object.fromEntries(scoreList.map((x) => [x.id, { page: x.lastPage || 1, half: false }])), ...s.positions },
-      }));
+      await keeper.refreshAll();
       syncFolders();
+      keeper.tell();
     },
 
     async removeScore(id) {
@@ -790,51 +862,53 @@ export const useStore = create<State>((set, get) => {
       const before = get()
         .setlists.filter((s) => s.scoreIds.includes(id))
         .map((s) => ({ id: s.id, scoreIds: s.scoreIds }));
-      const without = (ids: string[]) => ids.filter((x) => x !== id);
-      const saveTouchedSetlists = () => {
-        for (const b of before) {
-          const current = get().setlists.find((x) => x.id === b.id);
-          if (current) void db.putSetlist(current);
-        }
-      };
+      const rest = (ids: string[]) => ids.filter((x) => x !== id);
 
       // Gone from the screen at once; storage is only touched when the undo time is up.
       get().closeTab(id);
       set((s) => {
         const scores = { ...s.scores };
         delete scores[id];
-        return { scores, setlists: s.setlists.map((x) => (x.scoreIds.includes(id) ? { ...x, scoreIds: without(x.scoreIds) } : x)) };
+        return { scores, setlists: s.setlists.map((x) => (x.scoreIds.includes(id) ? { ...x, scoreIds: rest(x.scoreIds) } : x)) };
       });
 
       const commit = () => {
-        window.clearTimeout(timer);
-        pendingDeletes.delete(id);
+        cancel();
         forgetCover(id);
-        saveTouchedSetlists();
-        void db.deleteScore(id);
+        for (const b of before) {
+          const current = get().setlists.find((x) => x.id === b.id);
+          // Storage still has the score in its setlists, as other windows do.
+          if (current) keeper.saveSetlist(b.id, { ...current, scoreIds: [...current.scoreIds, ...b.scoreIds.filter((x) => x === id)] }, current);
+        }
+        keeper.deleteScore(id);
       };
       const timer = window.setTimeout(commit, UNDO_MS);
-      pendingDeletes.set(id, commit);
+      const cancel = () => {
+        window.clearTimeout(timer);
+        pendingDeletes.delete(id);
+      };
+      pendingDeletes.set(id, { commit, cancel });
 
       get().showToast(`Deleted “${score.name}”.`, {
         label: 'Undo',
         run: () => {
           if (!pendingDeletes.has(id)) return;
-          window.clearTimeout(timer);
-          pendingDeletes.delete(id);
+          cancel();
           set((s) => ({
             scores: { ...s.scores, [id]: score },
             setlists: s.setlists.map((x) => {
               const b = before.find((y) => y.id === x.id);
               if (!b) return x;
               // Back in its old places, unless the setlist was rearranged in the meantime.
-              const untouched = x.scoreIds.join() === without(b.scoreIds).join();
+              const untouched = x.scoreIds.join() === rest(b.scoreIds).join();
               return { ...x, scoreIds: untouched ? b.scoreIds : [...x.scoreIds, id] };
             }),
             tabs: tabIndex >= 0 && !s.tabs.includes(id) ? [...s.tabs.slice(0, tabIndex), id, ...s.tabs.slice(tabIndex)] : s.tabs,
             activeId: tabIndex >= 0 && (wasActive || !s.activeId) ? id : s.activeId,
           }));
-          saveTouchedSetlists();
+          // Nothing was stored, but another window may have changed them meanwhile.
+          keeper.refresh(`score:${id}`);
+          for (const b of before) keeper.refresh(`setlist:${b.id}`);
         },
       });
     },
@@ -842,56 +916,39 @@ export const useStore = create<State>((set, get) => {
     markBackedUp() {
       const lastBackupAt = Date.now();
       set({ lastBackupAt });
-      void db.setValue('lastBackupAt', lastBackupAt);
+      keeper.saveOwn('lastBackupAt', null, lastBackupAt);
     },
 
     snoozeBackup() {
       const backupSnoozedUntil = Date.now() + 14 * 24 * 60 * 60 * 1000;
       set({ backupSnoozedUntil });
-      void db.setValue('backupSnoozedUntil', backupSnoozedUntil);
+      keeper.saveOwn('backupSnoozedUntil', null, backupSnoozedUntil);
     },
 
     dismissGestureHint() {
       if (get().gestureHintSeen) return;
       set({ gestureHintSeen: true });
-      void db.setValue('gestureHintSeen', true);
+      keeper.saveOwn('gestureHintSeen', null, true);
     },
 
-    async loadItems(scoreId, page) {
-      const key = pageKey(scoreId, page);
-      if (get().items[key]) return;
-      const items = await db.getItems(scoreId, page);
-      if (!get().items[key]) set((s) => ({ items: { ...s.items, [key]: items } }));
-    },
+    loadItems: (scoreId, page) => keeper.loadPage(scoreId, page),
 
-    commitItems(scoreId, page, items) {
+    commitItems(scoreId, page, items, from) {
+      keeper.startPage(scoreId, page);
       const key = pageKey(scoreId, page);
-      const before = get().items[key] ?? [];
+      const before = get().items[key];
+      const after = rebase(before, from ?? before, items);
+      if (after === before) return;
       const past = get().history[scoreId]?.undo ?? [];
       set((s) => ({
-        items: { ...s.items, [key]: items },
-        history: { ...s.history, [scoreId]: { undo: [...past, { page, before, after: items }].slice(-100), redo: [] } },
+        items: { ...s.items, [key]: after },
+        history: { ...s.history, [scoreId]: { undo: [...past, { page, before, after }].slice(-100), redo: [] } },
       }));
-      void db.putItems(scoreId, page, items);
+      keeper.savePage(scoreId, page, before, after);
     },
 
-    undo() {
-      const { activeId, history } = get();
-      const h = activeId ? history[activeId] : undefined;
-      if (!activeId || !h?.undo.length) return;
-      const step = h.undo[h.undo.length - 1];
-      set((s) => ({ history: { ...s.history, [activeId]: { undo: h.undo.slice(0, -1), redo: [...h.redo, step] } } }));
-      applyStep(activeId, step, step.before);
-    },
-
-    redo() {
-      const { activeId, history } = get();
-      const h = activeId ? history[activeId] : undefined;
-      if (!activeId || !h?.redo.length) return;
-      const step = h.redo[h.redo.length - 1];
-      set((s) => ({ history: { ...s.history, [activeId]: { undo: [...h.undo, step], redo: h.redo.slice(0, -1) } } }));
-      applyStep(activeId, step, step.after);
-    },
+    undo: () => takeStep(true),
+    redo: () => takeStep(false),
 
     setSelection(selection) {
       set({ selection: selection && selection.ids.length ? selection : null });
@@ -1097,7 +1154,7 @@ export const useStore = create<State>((set, get) => {
     createSetlist(name) {
       const setlist: Setlist = { id: uid(), name: name.trim() || 'Untitled setlist', scoreIds: [] };
       set((s) => ({ setlists: [...s.setlists, setlist] }));
-      void db.putSetlist(setlist);
+      keeper.saveSetlist(setlist.id, null, setlist);
     },
 
     renameSetlist(id, name) {
@@ -1105,8 +1162,10 @@ export const useStore = create<State>((set, get) => {
     },
 
     removeSetlist(id) {
+      const setlist = get().setlists.find((x) => x.id === id);
+      if (!setlist) return;
       set((s) => ({ setlists: s.setlists.filter((x) => x.id !== id) }));
-      void db.deleteSetlist(id);
+      keeper.saveSetlist(id, setlist, null);
     },
 
     addToSetlist(id, scoreId) {
@@ -1221,15 +1280,17 @@ export const useStore = create<State>((set, get) => {
 // Remember the pen between visits.
 useStore.subscribe((state, previous) => {
   if (state.ready && PEN_KEYS.some((key) => state[key] !== previous[key])) {
-    void db.setValue('pen', Object.fromEntries(PEN_KEYS.map((key) => [key, state[key]])));
+    // Not worth a warning when it fails: it is saved with the next change.
+    db.setValue('pen', Object.fromEntries(PEN_KEYS.map((key) => [key, state[key]]))).catch(() => {});
   }
 });
 
-// Remember which tabs are open between visits.
+// Remember which tabs are open between visits, and where this window is in them.
 useStore.subscribe((state, previous) => {
-  if (state.ready && (state.tabs !== previous.tabs || state.activeId !== previous.activeId)) {
-    void db.setValue('session', { tabs: state.tabs, activeId: state.activeId });
-  }
+  if (!state.ready) return;
+  const { tabs, activeId, positions } = state;
+  const tabsChanged = tabs !== previous.tabs || activeId !== previous.activeId;
+  if (tabsChanged || positions !== previous.positions) rememberSession({ tabs, activeId, pages: Object.fromEntries(tabs.map((id) => [id, positions[id]?.page ?? 1])) }, tabsChanged);
 });
 
 // Leaving the page ends the chance to undo a deletion, so finish any that are waiting.
