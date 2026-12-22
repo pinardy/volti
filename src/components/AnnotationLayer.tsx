@@ -3,13 +3,15 @@ import { gestures } from '../gestures';
 import { bounds, eraseFromStroke, hits, textWidth, recogniseShape, stretchShape, type Recognised, inkOutline, itemsInLasso, pathD, polygonD, polylineD, shapePoints, unionBounds, type Box } from '../geometry';
 import { loadDoc } from '../pdf';
 import { nextLabel, placeName } from '../places';
-import { ERASER_RADII, HIGHLIGHT_WIDTHS, MEDIUM, NOTE_SIZE, PEN_WIDTHS, STAMP_SIZES, TEXT_SIZES, moveItem, pageKey, scaleItem, useStore } from '../store';
+import { carriesOn } from '../carry';
+import { ERASER_RADII, HIGHLIGHT_WIDTHS, MEDIUM, NOTE_SIZE, PEN_WIDTHS, STAMP_SIZES, TEXT_SIZES, moveItem, pageBeside, pageKey, scaleItem, useStore } from '../store';
 import { DEFAULT_LAYER, layerOf, layersOf, scaleMarks, uid, wholeCut, type Flag, type ImageItem, type Item, type JumpLink, type Place, type StrokeItem } from '../types';
 import { Icon } from './Icon';
 import { ItemView, isHighlight } from './Ink';
 
 const NO_ITEMS: Item[] = [];
 const NO_LINKS: JumpLink[] = [];
+const NO_HIDDEN: ReadonlySet<string> = new Set();
 const NO_PLACES: Place[] = [];
 const NO_FLAGS: Flag[] = [];
 
@@ -20,8 +22,8 @@ type Gesture =
   | { kind: 'erase'; pointerId: number; part: boolean; working: Item[]; changed: boolean; byButton: boolean }
   | { kind: 'shape'; pointerId: number; x0: number; y0: number; points: number[] }
   | { kind: 'lasso'; pointerId: number; points: number[] }
-  /** cut: the box greys the passage out instead of copying it. */
-  | { kind: 'snip'; cut: boolean; pointerId: number; x0: number; y0: number; x1: number; y1: number }
+  /** What the box is for: copying the bars, greying them out, or carrying them over to the next page. */
+  | { kind: 'snip'; use: 'snip' | 'cut' | 'carry'; pointerId: number; x0: number; y0: number; x1: number; y1: number }
   /** grabbed: picked up by holding the pen on it, so it is let go of (unselected) when the pen lifts. */
   | { kind: 'move'; pointerId: number; ids: string[]; x0: number; y0: number; dx: number; dy: number; grabbed?: boolean }
   | { kind: 'scale'; pointerId: number; ids: string[]; box: Box; k: number };
@@ -507,8 +509,8 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
       started = startErase(e, byButton);
     } else if (tool === 'shape') {
       started = { kind: 'shape', pointerId: e.pointerId, x0: p.x, y0: p.y, points: [] };
-    } else if (tool === 'snip' || tool === 'cut') {
-      started = { kind: 'snip', cut: tool === 'cut', pointerId: e.pointerId, x0: p.x, y0: p.y, x1: p.x, y1: p.y };
+    } else if (tool === 'snip' || tool === 'cut' || tool === 'carry') {
+      started = { kind: 'snip', use: tool, pointerId: e.pointerId, x0: p.x, y0: p.y, x1: p.x, y1: p.y };
     } else if (tool === 'select') {
       const box = selectedBox();
       const sel = s.selection!;
@@ -671,6 +673,23 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
     commit([...itemsRef.current, tag({ id: uid(), type: 'cut' as const, x: x0, y: y0, w, h })]);
   };
 
+  /** Bring the boxed bars forward: they also show at the top of the next page, so the page can be turned before them. */
+  const finishCarry = (drawn: Box) => {
+    const s = useStore.getState();
+    const score = s.scores[scoreId];
+    const x = Math.max(0, drawn.x0);
+    const y = Math.max(0, drawn.y0);
+    const w = Math.min(pt.w, drawn.x1) - x;
+    const h = Math.min(pt.h, drawn.y1) - y;
+    if (!score || w <= 0 || h <= 0) return;
+    const next = pageBeside(page, 1, score.pageCount, score.cutPages);
+    if (next === null) return s.showToast('There is no page after this one to bring these bars to.');
+    commit([...itemsRef.current, tag({ id: uid(), type: 'carry' as const, x, y, w, h })]);
+    if (s.settings.layout === 'scroll') s.showToast('Saved. Bars brought forward show in the Turn pages layout, where there are pages to turn.');
+    else if (s.spread && next === page + 1 && page % 2 === 1) s.showToast(`Saved. Page ${next} is beside this one now. With one page on screen, these bars show at the top of it.`);
+    else s.showToast(`These bars now also show at the top of page ${next}. Turn before you reach them.`);
+  };
+
   const onPointerUp = (e: ReactPointerEvent<SVGSVGElement>) => {
     window.clearTimeout(flagTimer.current);
     if (flagged.current === e.pointerId) {
@@ -729,7 +748,7 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
       s.setSelection(caught.length ? { scoreId, page, ids: caught.map((i) => i.id) } : null);
     } else if (g.kind === 'snip') {
       const box = { x0: Math.min(g.x0, g.x1), y0: Math.min(g.y0, g.y1), x1: Math.max(g.x0, g.x1), y1: Math.max(g.y0, g.y1) };
-      if (box.x1 - box.x0 > 8 && box.y1 - box.y0 > 8) void (g.cut ? finishCut(box) : finishSnip(box));
+      if (box.x1 - box.x0 > 8 && box.y1 - box.y0 > 8) void (g.use === 'cut' ? finishCut(box) : g.use === 'carry' ? finishCarry(box) : finishSnip(box));
     } else if (g.kind === 'move') {
       if (g.dx || g.dy) commit(current.map((item) => (g.ids.includes(item.id) ? moveItem(item, g.dx, g.dy) : item)));
       // Picked up with the pen: put down and let go, ready to draw again.
@@ -787,6 +806,9 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
   }
   const selBox = selection ? unionBounds(shown.filter((i) => selection.ids.includes(i.id))) : null;
   const whole = useMemo(() => wholeCut(pt.w, pt.h), [pt.w, pt.h]);
+  // Where to turn: at the first of the bars that are brought forward. Only where the next page is not on screen anyway.
+  const turnsHere = useStore((s) => s.settings.layout === 'pages' && !(s.spread && page % 2 === 1));
+  const [turnAt] = carriesOn(shown, NO_HIDDEN);
   const viewBox = `0 0 ${pt.w} ${pt.h}`;
   const pageLinks = links.filter((link) => link.from.page === page);
   const flashing = flash && flash.scoreId === scoreId && flash.page === page ? flash : null;
@@ -803,7 +825,7 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
       </svg>
       <svg
         ref={svgRef}
-        className={`ink ink-main${annotating ? ` ink-on tool-${tool}` : ''}${pendingLink ? ' ink-target' : ''}`}
+        className={`ink ink-main${annotating ? ` ink-on tool-${tool}` : ''}${pendingLink ? ' ink-target' : ''}${turnsHere ? '' : ' no-carry'}`}
         viewBox={viewBox}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
@@ -841,6 +863,15 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
           </g>
         )}
         {pageCut && <ItemView item={whole} />}
+        {turnAt && turnsHere && (
+          <g className="carry-turn" transform={`translate(${turnAt.x} ${turnAt.y < 15 ? turnAt.y + 14 : turnAt.y - 1})`} aria-label="Turn the page here">
+            <rect y={-12} width={38} height={12} rx={3} />
+            <text x={4} y={-3}>
+              Turn
+            </text>
+            <path d="M27 -6h7M31.5 -8.5l2.5 2.5-2.5 2.5" />
+          </g>
+        )}
         {annotating &&
           tool === 'place' &&
           places.map((p) =>

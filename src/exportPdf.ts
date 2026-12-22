@@ -153,6 +153,9 @@ export async function buildAnnotatedPdf(score: Score, range?: PageRange): Promis
           }
         } else page.pushOperators(...strokeOps(item.points, item.color, item.width, !item.straight));
         page.pushOperators(popGraphicsState());
+      } else if (item.type === 'carry') {
+        // A help for turning pages on screen: nothing to print.
+        continue;
       } else if (item.type === 'cut') {
         const { x, y, w, h } = item;
         page.pushOperators(pushGraphicsState(), fade(0.76, false), setFillingColor(color('#ffffff')), moveTo(x, y), lineTo(x + w, y), lineTo(x + w, y + h), lineTo(x, y + h), closePath(), fill(), popGraphicsState());

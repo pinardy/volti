@@ -47,6 +47,9 @@ export const ItemView = memo(function ItemView({ item }: { item: Item }) {
       </g>
     );
   }
+  if (item.type === 'carry') {
+    return <rect className="carry-mark" x={item.x} y={item.y} width={item.w} height={item.h} rx={2} />;
+  }
   if (item.type === 'cut') {
     const { x, y, w, h } = item;
     return (

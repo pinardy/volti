@@ -61,6 +61,7 @@ const EXTRA_TOOLS: ToolDef[] = [
   { tool: 'snip', icon: 'snip', label: 'Copy part of the page', short: 'Copy bars' },
   { tool: 'link', icon: 'link', label: 'Jump link' },
   { tool: 'cut', icon: 'cut', label: 'Cut a passage', short: 'Cut' },
+  { tool: 'carry', icon: 'turn', label: 'Turn early: bring bars to the next page', short: 'Turn early' },
   { tool: 'place', icon: 'goto', label: 'Mark bars and letters', short: 'Bars, letters' },
 ];
 
@@ -107,6 +108,7 @@ const HINTS: Record<Tool, string> = {
   note: 'Tap the page to write a note. It folds into a small icon that opens with a tap. Drag a note to move it.',
   stamp: 'Tap the page to place the stamp. Drag a stamp to move it.',
   cut: 'Drag a box over what is not played. A page that is cut whole is skipped when you turn. To play it again, erase the box or tap the button here.',
+  carry: 'For a page turn with no hand free. Find a rest a little earlier and box the bars from there to the end of the page, one box for each line. They also show at the top of the next page: turn at the rest and read on.',
   place: 'Tap a rehearsal letter or the first bar of a page, and type what it is. Tap the next one straight away. Then go there by name with G, or the arrow by the page number.',
   link: 'Tap where the jump starts, for example at a repeat sign or D.S.',
 };
