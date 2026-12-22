@@ -118,7 +118,7 @@ export const landmarksSlice: Slice<LandmarksSlice> = (set, get, { saveScore }) =
     // The place may be near the top of the page, where the bars would cover it.
     if (get().settings.autoHideBars) set({ barsVisible: false });
     if (found.spot) get().showSpot(score.id, { page: found.page, x: found.spot.x, y: found.spot.y });
-    else get().setPosition(score.id, { page: found.page, half: false });
+    else get().goTo(found.page);
     if (found.hint) get().showToast(found.hint);
     return true;
   },
@@ -154,9 +154,12 @@ export const landmarksSlice: Slice<LandmarksSlice> = (set, get, { saveScore }) =
   openFlag(scoreId, id) {
     const flag = get().scores[scoreId]?.flags?.find((f) => f.id === id);
     if (!flag) return;
-    if (get().activeId !== scoreId) get().openScore(scoreId);
+    const here = get().activeId === scoreId;
+    if (!here) get().openScore(scoreId);
     if (get().settings.autoHideBars) set({ barsVisible: false });
     set({ panel: null });
     get().showSpot(scoreId, { page: flag.page, x: flag.x, y: flag.y });
+    // Coming from another score, there is no place in this one to go back to.
+    if (!here) get().dropWayBack();
   },
 });

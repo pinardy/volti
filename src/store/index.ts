@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import * as db from '../db';
 import { rememberSession } from '../session';
+import { isOver } from '../wayBack';
 import { importingSlice } from './importing';
 import { interfaceSlice } from './interface';
 import { landmarksSlice } from './landmarks';
@@ -61,6 +62,13 @@ useStore.subscribe((state, previous) => {
 // What is selected belongs to the score on screen: otherwise Delete would reach a score that is out of sight.
 useStore.subscribe(({ activeId, selection }) => {
   if (selection && selection.scoreId !== activeId) useStore.setState({ selection: null });
+});
+
+// The way back after a jump is on offer only for a while: see wayBack.ts for when it is over.
+useStore.subscribe(({ wayBack, activeId, scores, positions, spread, locked }) => {
+  if (!wayBack) return;
+  const score = activeId ? scores[activeId] : undefined;
+  if (isOver(wayBack, { activeId, rev: score?.rev ?? 0, position: (activeId && positions[activeId]) || { page: 1, half: false }, spread, locked })) useStore.setState({ wayBack: null });
 });
 
 // Leaving the page ends the chance to undo a deletion, so finish any that are waiting.

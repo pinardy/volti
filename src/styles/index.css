@@ -45,3 +45,5 @@
 @import './install.css';
 /* The tour's card */
 @import './tour.css';
+/* The way back after a jump */
+@import './way-back.css';
