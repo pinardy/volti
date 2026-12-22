@@ -53,6 +53,23 @@ const asApp = (page: Page) =>
 test.describe('on an iPad', () => {
   test.use({ userAgent: IPAD });
 
+  test('an empty library says to put Volti on the Home Screen before adding music', async ({ page }) => {
+    await page.goto('./');
+    await expect(page.locator('.install-first')).toContainText('Before you add your music');
+    await openScore(page);
+    await closeScore(page);
+    // The card takes over: from here on the scores have to be moved.
+    await expect(page.locator('.install-first')).toHaveCount(0);
+    await expect(card(page)).toBeVisible();
+  });
+
+  test('the Home Screen app does not say to put itself there', async ({ page }) => {
+    await asApp(page);
+    await page.goto('./');
+    await expect(page.getByRole('button', { name: 'Add PDFs' })).toBeVisible();
+    await expect(page.locator('.install-first')).toHaveCount(0);
+  });
+
   test('the card says to back up, then add Volti to the Home Screen, and once put away stays away', async ({ page }) => {
     await page.goto('./');
     await settled(page);

@@ -3,7 +3,7 @@ import { usePaper } from '../paper';
 import { openSample } from '../sample';
 import { useStore } from '../store';
 import { Cover } from './Cover';
-import { InstallCard } from './InstallCard';
+import { InstallCard, InstallFirst } from './InstallCard';
 import { showBackup } from './LibraryPanel';
 
 const STAFF = (
@@ -42,6 +42,7 @@ export function Welcome() {
             Scan paper music
           </button>
         </div>
+        <InstallFirst />
         <button className="welcome-tips" onClick={() => setPanel('tips')}>
           Tips
         </button>

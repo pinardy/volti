@@ -54,6 +54,17 @@ export function InstallCard({ onBackUp }: { onBackUp(): void }) {
   );
 }
 
+/** On an empty library: the best moment, as nothing has to be moved yet. */
+export function InstallFirst() {
+  const { apple, installed } = useKeeping();
+  if (!apple || installed) return null;
+  return (
+    <p className="install-first">
+      Before you add your music, put Volti on the Home Screen: tap Share in the browser, then Add to Home Screen, and open it from there. {browser} may clear what you add here if you do not open Volti for about a week.
+    </p>
+  );
+}
+
 /** Under Backup: whether the library stays on this device by itself, and what to do if not. */
 export function KeptLine() {
   const keeping = useKeeping();

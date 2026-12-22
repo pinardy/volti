@@ -18,6 +18,8 @@ The name comes from *volti subito* (V.S.), the marking that tells you to turn th
 - ✂️ **Edit pages**: crop margins, drag pages into a new order, rotate, delete or insert pages.
 - 📥 **Open with Volti**: once installed, open PDFs from the file manager (Chrome or Edge on a computer) or send them from the share sheet (Android). A PDF already in the library opens instead of being added twice.
 - 📚 **Library**: search, folders, setlists, bookmarks and jump links for repeats.
+- 🎼 **Try it** without a PDF to hand: a short sample score comes with the app.
+- 💡 **Tips** lists every gesture and key (⋯ > Tips, or ? on a keyboard).
 - 📷 **Scan** paper music with the camera into a PDF score.
 - 🎵 **Practice tools**: metronome, tuner and drone.
 - 🔒 **Performance lock**: only page turns work until you unlock it.
@@ -45,6 +47,8 @@ npm run preview    # serve the production build locally
 1. Build, then host the `dist/` folder on any static host with HTTPS.
 2. Open the address on the tablet.
 3. Install it: Share > Add to Home Screen in Safari, or Install app in Chrome.
+
+On an iPad or iPhone, do this before you add your music. Safari may clear a site's scores after about a week without a visit, which does not happen to an app on the Home Screen, and the Home Screen app has a library of its own that starts empty. To move scores you already added in Safari, back them up there and restore the backup in the app (Library > Backup).
 
 ## Your data
 
