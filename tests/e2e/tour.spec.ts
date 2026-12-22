@@ -20,6 +20,8 @@ async function boxLastLine(page: Page) {
   await annotate(page).click();
   await page.getByRole('button', { name: 'More tools and palette options' }).click();
   await page.locator('.tool-tile', { hasText: 'Turn early' }).click();
+  // The card of tools slides away first: a box started under it would be a tap on the card.
+  await expect(page.locator('.tool-tile')).toHaveCount(0);
   const sheet = (await page.locator('.stage .sheet').last().boundingBox())!;
   await drag(page, [sheet.x + sheet.width * 0.05, sheet.y + sheet.height * 0.8], [sheet.x + sheet.width * 0.95, sheet.y + sheet.height * 0.9]);
 }

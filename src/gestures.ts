@@ -60,12 +60,12 @@ export function underBars(clientY: number) {
 }
 
 /** In scrolling layout a page turn becomes "scroll a screen"; the scrolling view listens for it. */
-const scrollListeners = new Set<(dir: 1 | -1) => void>();
+const scrollListeners = new Set<(dir: 1 | -1, held?: boolean) => void>();
 export const scrollBus = {
-  emit(dir: 1 | -1) {
-    scrollListeners.forEach((l) => l(dir));
+  emit(dir: 1 | -1, held?: boolean) {
+    scrollListeners.forEach((l) => l(dir, held));
   },
-  on(listener: (dir: 1 | -1) => void) {
+  on(listener: (dir: 1 | -1, held?: boolean) => void) {
     scrollListeners.add(listener);
     return () => void scrollListeners.delete(listener);
   },

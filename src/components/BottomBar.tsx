@@ -98,7 +98,7 @@ export function BottomBar() {
   const score = useStore((s) => (s.activeId ? s.scores[s.activeId] : null));
   const position = useStore((s) => (s.activeId ? s.positions[s.activeId] : null)) ?? { page: 1, half: false };
   const spread = useStore((s) => s.spread);
-  const { turn, goTo } = useStore.getState();
+  const { turn, goTo, setPosition } = useStore.getState();
   const [scrub, setScrub] = useState<number | null>(null);
   const dragging = useRef(false);
   const scrubRef = useRef<number | null>(null);
@@ -154,6 +154,9 @@ export function BottomBar() {
             if (dragging.current) {
               scrubRef.current = page;
               setScrub(page);
+            } else if (Math.abs(page - position.page) === 1) {
+              // An arrow key on the slider goes one page on or back: a page turn, with nothing to come back from.
+              setPosition(scoreId, { page, half: false });
             } else goTo(page);
           }}
         />

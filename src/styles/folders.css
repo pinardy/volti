@@ -168,13 +168,30 @@
   list-style: none;
 }
 
+/* A card is its cover, its name beside the button for its details, and a last line under the name. */
 .cover-card {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-content: start;
   min-width: 0;
 }
 
+/*
+  The three rows are shared with the cards beside it, so a name that takes three lines
+  does not push its last line out of step with its neighbours'.
+*/
+@supports (grid-template-rows: subgrid) {
+  .cover-card {
+    grid-row: span 3;
+    grid-template-rows: subgrid;
+    row-gap: 0;
+  }
+}
+
 .cover-card.is-editing {
+  display: flex;
+  flex-direction: column;
+  grid-row: auto;
   grid-column: 1 / -1;
   padding: 0 0 8px;
   border-bottom: 1px solid var(--line);
@@ -184,6 +201,10 @@
   position: relative;
   display: block;
   text-align: left;
+}
+
+.cover-card .cover-main {
+  grid-area: 1 / 1 / 2 / -1;
 }
 
 .cover {
@@ -242,21 +263,6 @@
   }
 }
 
-.cover-meta {
-  display: flex;
-  align-items: flex-start;
-  gap: 2px;
-  margin-top: 8px;
-}
-
-.cover-text {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-width: 0;
-  padding-top: 2px;
-}
-
 .cover-title {
   display: -webkit-box;
   overflow: hidden;
@@ -273,10 +279,78 @@
   white-space: nowrap;
 }
 
-.cover-meta .icon-btn {
-  width: 34px;
+/* In the library a name has three lines before it is cut: the parts of one piece differ only at the end of their names. */
+.cover-card .cover-title {
+  grid-area: 2 / 1;
+  align-self: start;
+  margin-top: 10px;
+  overflow-wrap: anywhere;
+  -webkit-line-clamp: 3;
+}
+
+.cover-card .cover-sub {
+  grid-area: 3 / 1;
+}
+
+/* Wide enough for a finger, by reaching a little over the gap between the cards and over the end of the name. */
+.cover-card > .score-more {
+  grid-area: 2 / 2 / 4 / 3;
+  align-self: start;
+  width: 40px;
   height: 40px;
-  margin-right: -6px;
+  margin: 8px -9px 0 -3px;
+  color: var(--muted);
+}
+
+/* ---- Scores as a list: a small cover, and every name in full ---- */
+.score-rows {
+  margin-top: 6px;
+  border-top: 1px solid var(--line);
+}
+
+.score-pick {
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+}
+
+.score-pick .cover {
+  flex: none;
+  width: 40px;
+  border-radius: 2px;
+}
+
+/* The name stands beside so small a cover, not on it. */
+.score-pick .cover-placeholder {
+  display: none;
+}
+
+.score-pick .row-text {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+
+.score-pick .row-title {
+  overflow: visible;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+/* The mark of an open score follows the page count, where it takes no room from the name. */
+.score-pick .row-sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+}
+
+.score-pick .cover-badge {
+  position: static;
+}
+
+.score-rows .score-more {
   color: var(--muted);
 }
 

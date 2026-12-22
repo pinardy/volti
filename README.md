@@ -17,14 +17,17 @@ The name comes from *volti subito* (V.S.), the marking that tells you to turn th
   apart, and share them with someone who has the same PDF.
 - ✂️ **Edit pages**: crop margins, drag pages into a new order, rotate, delete or insert pages.
 - 📥 **Open with Volti**: once installed, open PDFs from the file manager (Chrome or Edge on a computer) or send them from the share sheet (Android). A PDF already in the library opens instead of being added twice.
-- 📚 **Library**: search, folders, setlists, bookmarks and jump links for repeats.
+- 📚 **Library**: search, folders, setlists, bookmarks and jump links for repeats. Covers or a list with every name in full.
 - ↩️ **Back** on Android closes what is open (the tools, a panel, a menu) before it leaves the app.
 - 🎼 **Try it** without a PDF to hand: a short sample score comes with the app, with its letters and bars marked. **Take the tour** walks through five things on it: turning, marking, going to a letter, fixing a bad page turn and flagging a spot.
+- 🆕 **Updates** say when a new version is ready, with a button to reload when it suits you.
 - 💡 **Tips** lists every gesture and key (⋯ > Tips, or ? on a keyboard).
 - 📷 **Scan** paper music with the camera into a PDF score.
 - 🎵 **Practice tools**: metronome, tuner and drone.
 - 🔒 **Performance lock**: only page turns work until you unlock it.
 - 🎯 **Go to a bar or letter**: mark the rehearsal letters or the first bar of each page once, then “from C” or “bar 112” is a tap or two away (G on a keyboard). Bars in between are worked out.
+- ↩ **Back to where you were**: after going to a bar, a bookmark, a search result or any other page, one button returns to the page you left.
+- ⏩ **From one piece into the next**: at the end of a score, the first turn says which open score comes next and the second goes there, so a stray tap does not change piece.
 - ⏭️ **Cuts**: drag a box over what is not played to grey it out. Turning pages skips a page that is cut whole.
 - ↪️ **Turn early**: for a page turn that comes while both hands are busy, box the last bars of the page from an earlier rest onward. They also show at the top of the next page, so you turn at the rest and read on.
 - 🚩 **Flag it for later**: press and hold a finger where something went wrong. The list of flags, across all your scores, is there to tick off when you practise.

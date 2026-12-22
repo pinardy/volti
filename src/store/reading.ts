@@ -1,9 +1,10 @@
 import { carriesOn } from '../carry';
 import { scrollBus } from '../gestures';
 import { moment } from '../hints';
-import { firstPlayed, pageKey, turned } from '../turning';
+import { firstPlayed, OFFER_MS, pageKey, pastEnd, scoreBeyond, turned, type PastEnd } from '../turning';
 import { layersOf, type PagePoint, type Position } from '../types';
-import type { Get, Slice } from './state';
+import { afterJump, type WayBack } from '../wayBack';
+import type { Get, Set, Slice } from './state';
 
 /** Tells whether the last bars of a page are carried over to the next, for a score's pages whose markings are loaded (those on screen and next to them). */
 export const carriedIn = (get: Get, scoreId: string) => (page: number) => {
@@ -12,6 +13,12 @@ export const carriedIn = (get: Get, scoreId: string) => (page: number) => {
   return carriesOn(items[pageKey(scoreId, page)], hidden).length > 0;
 };
 
+/** Take back the offer to carry on into the next score, and its message with it if that is still up. */
+export function withdrawOffer(set: Set, get: Get) {
+  const { offered, toast } = get();
+  if (offered) set({ offered: null, toast: toast?.at === offered.at ? null : toast });
+}
+
 export interface ReadingSlice {
   positions: Record<string, Position>;
   /** The viewer is currently showing two pages side by side. */
@@ -19,21 +26,44 @@ export interface ReadingSlice {
   /** A spot on the page to point out for a moment: where a jump landed, or the words that were searched for (`box`). */
   flash: (PagePoint & { scoreId: string; at: number; box?: { w: number; h: number } }) | null;
 
+  /** After a jump: where the reader was, while going back there is on offer. For this visit only. When it is over is in the store's index. */
+  wayBack: WayBack | null;
+
   setPosition(scoreId: string, position: Position): void;
+  /** Jump to a page of the score on screen. For a page turn there is `turn`. */
   goTo(page: number): void;
-  /** Turn the page. Hides the bars when that setting is on, unless `keepBars` (a turn made from the bars themselves). */
-  turn(dir: 1 | -1, keepBars?: boolean): void;
-  /** Carry on into the neighbouring tab (at the end or start of a score). */
-  continueTab(dir: 1 | -1): void;
+  /** Return to where the reader was before jumping. */
+  goBack(): void;
+  /** Take the offer to go back away. */
+  dropWayBack(): void;
+  /** Turn the page. Hides the bars when that setting is on, unless `keepBars` (a turn made from the bars themselves). `held` is a key or pedal kept down, repeating. */
+  turn(dir: 1 | -1, keepBars?: boolean, held?: boolean): void;
+  /** A turn past the end of the score that was answered with the name of the next one: another the same way goes there. For this visit only, and only while that page is up. */
+  offered: PastEnd | null;
+  /** Carry on into the neighbouring tab (at the end or start of a score). The first turn there only says what comes next, the second goes. */
+  continueTab(dir: 1 | -1, held?: boolean): void;
   setSpread(spread: boolean): void;
   /** Go to a page and point out a spot on it. */
   showSpot(scoreId: string, spot: PagePoint & { box?: { w: number; h: number } }): void;
+}
+
+/** Go somewhere that is not a page turn away, and keep the way back to where the reader was. */
+function jump(set: Set, get: Get, scoreId: string, page: number) {
+  const before = get();
+  const was = before.positions[scoreId] ?? { page: 1, half: false };
+  before.setPosition(scoreId, { page, half: false });
+  const { scores, positions, spread } = get();
+  // A score that is not on screen has no reader to bring back. Locked for a performance, a jump link is part of the piece.
+  if (before.activeId !== scoreId || before.locked || !scores[scoreId]) return;
+  set({ wayBack: afterJump(before.wayBack, scoreId, scores[scoreId].rev ?? 0, was, positions[scoreId], spread) });
 }
 
 export const readingSlice: Slice<ReadingSlice> = (set, get, { saveScore }) => ({
   positions: {},
   spread: false,
   flash: null,
+  offered: null,
+  wayBack: null,
 
   setPosition(scoreId, position) {
     const score = get().scores[scoreId];
@@ -47,51 +77,64 @@ export const readingSlice: Slice<ReadingSlice> = (set, get, { saveScore }) => ({
 
   goTo(page) {
     const { activeId } = get();
-    if (activeId) get().setPosition(activeId, { page, half: false });
+    if (activeId) jump(set, get, activeId, page);
   },
 
-  turn(dir, keepBars) {
+  goBack() {
+    const way = get().wayBack;
+    if (!way) return;
+    set({ wayBack: null });
+    const { settings, spread } = get();
+    // Half a page on, as it was, only where pages still turn by halves.
+    get().setPosition(way.scoreId, { page: way.from.page, half: way.from.half && settings.halfTurns && settings.layout === 'pages' && !spread });
+  },
+
+  dropWayBack() {
+    if (get().wayBack) set({ wayBack: null });
+  },
+
+  turn(dir, keepBars, held) {
     const { activeId, scores, positions, spread, settings } = get();
     if (!activeId) return;
+    // Turning the other way is no answer to an offer to carry on, even where it leaves the page as it is (in the scrolling layout, or a score of one page).
+    if (get().offered?.dir === -dir) withdrawOffer(set, get);
     moment('turn');
     // Going back with the bars up is a pause as well, for those who never hide them.
     if (dir < 0 && get().barsVisible) moment('pause');
     // A mark made in passing is finished once the music moves on.
     if (!get().pendingLink) get().endQuickInk();
     if (!keepBars && settings.autoHideBars && get().barsVisible && !get().annotating && !get().pendingLink) set({ barsVisible: false });
-    if (settings.layout === 'scroll') return scrollBus.emit(dir);
+    if (settings.layout === 'scroll') return scrollBus.emit(dir, held);
     const to = turned(positions[activeId] ?? { page: 1, half: false }, dir, scores[activeId].pageCount, spread, settings.halfTurns, scores[activeId].cutPages, carriedIn(get, activeId));
     if (to) return get().setPosition(activeId, to);
 
     // At the first or last page: carry on into the neighbouring tab.
-    get().continueTab(dir);
+    get().continueTab(dir, held);
   },
 
-  continueTab(dir) {
-    const { activeId, scores, settings, tabs, run } = get();
-    if (!activeId || !settings.continueTabs) return;
-    // In a setlist, follow its order (repeats included) rather than the tabs.
-    if (run) {
-      let at = run.order[run.at] === activeId ? run.at : run.order.indexOf(activeId);
-      if (at >= 0) {
-        let next = at + dir;
-        while (run.order[next] && !tabs.includes(run.order[next])) next += dir;
-        const nextId = run.order[next];
-        if (!nextId) return;
-        at = next;
-        set({ run: { ...run, at } });
-        get().setPosition(nextId, { page: firstPlayed(scores[nextId], dir), half: false });
-        get().setActive(nextId);
-        const again = run.order.slice(0, at).includes(nextId);
-        get().showToast(again ? `${scores[nextId].name} (again)` : scores[nextId].name);
-        return;
-      }
+  continueTab(dir, held) {
+    const { activeId, scores, settings } = get();
+    // A key or pedal kept down runs to the end of the piece and stops there: it is no answer to the question of what comes next.
+    if (!activeId || !settings.continueTabs || held) return;
+    const next = scoreBeyond(activeId, dir, get().tabs, get().run);
+    if (!next) return;
+    const name = next.again ? `${scores[next.id].name} (again)` : scores[next.id].name;
+    const turn: PastEnd = { from: activeId, to: next.id, dir, at: Date.now() };
+    const answer = pastEnd(get().offered, turn);
+    if (answer === 'ignore') return;
+    if (answer === 'say') {
+      // Someone who taps twice, unsure that the first tap was felt, would land in another piece. So the first turn only says what the second will do.
+      const here = scores[activeId].name;
+      const text = dir === 1 ? `End of ${here}. Turn again for ${name}.` : `Start of ${here}. Turn back again for ${name}.`;
+      set({ offered: turn, toast: { text, at: turn.at, ms: OFFER_MS } });
+      return;
     }
-    const nextId = tabs[tabs.indexOf(activeId) + dir];
-    if (!nextId) return;
-    get().setPosition(nextId, { page: firstPlayed(scores[nextId], dir), half: false });
-    get().setActive(nextId);
-    get().showToast(scores[nextId].name);
+    set({ offered: null });
+    const { run } = get();
+    if (run && next.runAt !== undefined) set({ run: { ...run, at: next.runAt } });
+    get().setPosition(next.id, { page: firstPlayed(scores[next.id], dir), half: false });
+    get().setActive(next.id);
+    get().showToast(name);
   },
 
   setSpread(spread) {
@@ -99,7 +142,7 @@ export const readingSlice: Slice<ReadingSlice> = (set, get, { saveScore }) => ({
   },
 
   showSpot(scoreId, spot) {
-    get().setPosition(scoreId, { page: spot.page, half: false });
+    jump(set, get, scoreId, spot.page);
     // Bars that lie over the page would cover words found near its top or bottom.
     if (spot.box && get().settings.autoHideBars) set({ barsVisible: false });
     const at = Date.now();

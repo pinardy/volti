@@ -13,6 +13,10 @@ export interface ImportingSlice {
   importFiles(files: File[]): Promise<void>;
 }
 
+/** How many imports are under way. A single file has no progress to show, and is not to be interrupted either. */
+let underWay = 0;
+export const isImporting = () => underWay > 0;
+
 export const importingSlice: Slice<ImportingSlice> = (set, get, { keeper }) => {
   /** Ask for the password of a PDF being added. Null when the person gives up. */
   const askPassword = (fileName: string, wrong: boolean) =>
@@ -30,6 +34,7 @@ export const importingSlice: Slice<ImportingSlice> = (set, get, { keeper }) => {
 
     async importFiles(files) {
       const added: string[] = [];
+      underWay++;
       if (files.length > 1) set({ importing: { done: 0, total: files.length } });
       for (const [index, file] of files.entries()) {
         try {
@@ -63,6 +68,7 @@ export const importingSlice: Slice<ImportingSlice> = (set, get, { keeper }) => {
         }
         if (files.length > 1) set({ importing: { done: index + 1, total: files.length } });
       }
+      underWay--;
       set({ importing: null });
       if (added.length) {
         set((s) => ({ tabs: [...s.tabs, ...added], activeId: added[0], panel: null }));

@@ -3,7 +3,7 @@ import { createKeeper, type Shown } from '../sync';
 import { layersOf, type Score, type Settings } from '../types';
 import type { Get, Set, State } from './state';
 
-export const DEFAULT_SETTINGS: Settings = { twoPages: true, halfTurns: false, continueTabs: true, stylusOnly: true, paper: 'white', layout: 'pages', theme: 'dark', autoHideBars: true, penStarts: true, paletteDock: 'bottom', librarySort: 'name', tuningA: 440, countIn: false, silentBeat: false };
+export const DEFAULT_SETTINGS: Settings = { twoPages: true, halfTurns: false, continueTabs: true, stylusOnly: true, paper: 'white', layout: 'pages', theme: 'dark', autoHideBars: true, penStarts: true, paletteDock: 'bottom', librarySort: 'name', libraryView: 'covers', tuningA: 440, countIn: false, silentBeat: false };
 
 /** Scores deleted moments ago: each entry finishes the deletion, unless it is undone first. */
 export const pendingDeletes = new Map<string, { commit(): void; cancel(): void }>();

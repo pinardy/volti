@@ -490,9 +490,21 @@ export function ToolsCard({ closing = false, open = true }: { closing?: boolean;
   const [droning, setDroning] = useState(false);
   useEffect(() => setToolsBusy(ticking || droning), [ticking, droning]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => setToolsBusy(false), []); // eslint-disable-line react-hooks/exhaustive-deps
+  // On a narrow screen a message goes above the card, so the style sheet has to know how tall the card is with the tool that is showing.
+  const cardRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const card = cardRef.current!;
+    const root = document.documentElement;
+    const observer = new ResizeObserver(() => root.style.setProperty('--tools-height', `${card.offsetHeight}px`));
+    observer.observe(card);
+    return () => {
+      observer.disconnect();
+      root.style.removeProperty('--tools-height');
+    };
+  }, []);
   return (
     <>
-      <section className={`tools-card${closing ? ' is-closing' : ''}`} aria-label="Metronome and tuner" hidden={!open}>
+      <section className={`tools-card${closing ? ' is-closing' : ''}`} aria-label="Metronome and tuner" hidden={!open} ref={cardRef}>
         <div className="tools-head">
           <div className="segments" role="tablist">
             <button role="tab" aria-selected={view === 'metronome'} className={view === 'metronome' ? 'is-on' : ''} onClick={() => setView('metronome')}>

@@ -3,6 +3,7 @@ import { usePaper } from '../paper';
 import { openSample } from '../sample';
 import { useStore } from '../store';
 import { startTour } from '../tour';
+import { reloadForUpdate, useUpdate } from '../update';
 import { Cover } from './Cover';
 import { InstallCard, InstallFirst } from './InstallCard';
 import { showBackup } from './LibraryPanel';
@@ -16,6 +17,18 @@ const STAFF = (
     <path d="M252 2v14M252 2h16v14" fill="none" stroke="var(--red)" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
   </svg>
 );
+
+/** The menu that offers a new version belongs to an open score, so without one it is offered here. */
+function UpdateLine() {
+  const ready = useUpdate((s) => s.ready);
+  if (!ready) return null;
+  return (
+    <p className="welcome-update">
+      A new version is ready.
+      <button onClick={reloadForUpdate}>Update Volti</button>
+    </p>
+  );
+}
 
 /** Shown when no score is open: a first-run invitation, or the scores played most recently. */
 export function Welcome() {
@@ -46,6 +59,7 @@ export function Welcome() {
             Scan paper music
           </button>
         </div>
+        <UpdateLine />
         <InstallFirst />
         <button className="welcome-tips" onClick={() => setPanel('tips')}>
           Tips
@@ -76,6 +90,7 @@ export function Welcome() {
           Add PDFs
         </button>
       </div>
+      <UpdateLine />
       <InstallCard onBackUp={showBackup} />
     </div>
   );

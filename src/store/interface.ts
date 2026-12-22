@@ -29,7 +29,8 @@ export interface InterfaceSlice {
   openNote: (PagePoint & { kind: 'note' | 'flag'; scoreId: string; id: string | null; anchor: { left: number; top: number; right: number; bottom: number } }) | null;
   /** The magnifying glass is on the page. */
   loupe: boolean;
-  toast: { text: string; at: number; action?: ToastAction } | null;
+  /** A message at the foot of the screen. It stays for a time that suits its length, or for `ms` (see toastMs). */
+  toast: { text: string; at: number; action?: ToastAction; ms?: number } | null;
   /** The one-time picture of the tap zones has been dismissed. */
   gestureHintSeen: boolean;
   /** One-time hints that need not be shown (again): shown before, or about something the person does already. */

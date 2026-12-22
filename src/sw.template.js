@@ -61,6 +61,13 @@ async function pageOpened(id) {
   if (id) await pages.put(pageKey(id), new Response(CACHE));
 }
 
+// A window asks which version it runs and which the next opening gets, to say when a newer one is ready (see update.ts).
+self.addEventListener('message', (event) => {
+  const port = event.ports[0];
+  if (event.data?.volti !== 'versions' || !port) return;
+  event.waitUntil(versionOf(event.source?.id).then((own) => port.postMessage({ own, newest: CACHE })));
+});
+
 /** A stored file, from the version that asks for it. */
 async function stored(event) {
   const { request, clientId } = event;

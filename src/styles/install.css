@@ -101,7 +101,8 @@
   max-width: 500px;
 }
 
-.welcome-first .welcome-actions {
+.welcome-first .welcome-actions,
+.welcome-first .welcome-update {
   justify-content: center;
 }
 

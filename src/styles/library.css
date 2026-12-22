@@ -1,15 +1,17 @@
 /* ---- Library: search, tags, details, backup ---- */
 .search-row {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   margin-bottom: 10px;
 }
 
+/* Where the three do not fit on a line, as on a phone, the search box keeps a line to itself. */
 .search {
   display: flex;
   align-items: center;
   gap: 8px;
-  flex: 1;
+  flex: 999 1 200px;
   min-width: 0;
   padding-left: 12px;
   border: 1px solid var(--line);
@@ -26,11 +28,38 @@
   background: none;
   color: var(--text);
   outline: none;
+  text-overflow: ellipsis;
 }
 
 .search:focus-within {
   outline: 2px solid var(--blue-soft);
   outline-offset: 2px;
+}
+
+/* The order of the scores, and whether they show as covers or as a list. */
+.search-tools {
+  display: flex;
+  flex: 1 1 auto;
+  gap: 8px;
+  min-width: 0;
+}
+
+.search-tools select {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* As tall as the search box beside it. A finger may land on the edge around each choice too. */
+.view-toggle button {
+  flex: none;
+  width: 40px;
+  min-height: 36px;
+  padding: 0;
+}
+
+.view-toggle svg {
+  display: block;
+  margin: auto;
 }
 
 .chips {

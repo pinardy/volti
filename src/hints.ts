@@ -125,5 +125,6 @@ const TEXTS = new Set(Object.values(HINTS).map((h) => h.text));
 /**
  * How long a message stays. One that offers an action stays long enough to be read and reached, and so does a hint,
  * which is never shown again. A long one, such as what was left out of an import, stays longer too.
+ * One that says what the next turn will do stays for as long as that holds (`ms`).
  */
-export const toastMs = (toast: { text: string; action?: unknown }) => (toast.action || TEXTS.has(toast.text) ? 7000 : Math.min(12_000, Math.max(2600, toast.text.length * 60)));
+export const toastMs = (toast: { text: string; action?: unknown; ms?: number }) => toast.ms ?? (toast.action || TEXTS.has(toast.text) ? 7000 : Math.min(12_000, Math.max(2600, toast.text.length * 60)));
