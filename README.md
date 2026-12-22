@@ -50,6 +50,15 @@ npm run preview    # serve the production build locally
 
 Everything is stored in the browser on the device, and nothing syncs. Clearing site data or removing the app deletes it all, so keep a recent backup from Library > Backup.
 
-## Licences
+## Checks
 
-PDF.js (Apache-2.0), pdf-lib (MIT), React (MIT), zustand (MIT), idb (ISC), perfect-freehand (MIT), fflate (MIT), @vladmandic/face-api (MIT, with TensorFlow.js, Apache-2.0).
+```bash
+npx playwright install chromium   # once, for the browser tests
+npm run check                     # types, lint, unit tests, build, browser tests
+```
+
+Pull requests run the same checks, and a push to `main` is only published once they pass.
+
+## Licence
+
+Volti is under the [MIT licence](LICENSE). It is built on PDF.js (Apache-2.0), pdf-lib (MIT), React (MIT), zustand (MIT), idb (ISC), perfect-freehand (MIT), fflate (MIT), @vladmandic/face-api (MIT, with TensorFlow.js, Apache-2.0).
