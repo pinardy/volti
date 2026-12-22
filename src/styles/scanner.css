@@ -1,0 +1,368 @@
+/* ---- Scanner ---- */
+.scan-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.scan-stage {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  flex: 1;
+  min-width: 0;
+  padding: 16px;
+  overflow-y: auto;
+}
+
+.scan-stage .dialog-note {
+  margin: 0;
+}
+
+.scan-editor {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  max-height: calc(100dvh - 260px);
+  touch-action: none;
+}
+
+.scan-shade {
+  fill: rgba(0, 0, 0, 0.55);
+  pointer-events: none;
+}
+
+.scan-quad {
+  fill: none;
+  stroke: var(--blue-soft);
+  pointer-events: none;
+}
+
+.scan-handle {
+  fill: rgba(63, 106, 216, 0.35);
+  stroke: #fff;
+}
+
+.scan-start {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  max-width: 440px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.scan-start p {
+  margin: 0;
+  font-size: 17px;
+}
+
+.scan-busy {
+  position: absolute;
+  top: 16px;
+  margin: 0;
+  padding: 8px 16px;
+  border-radius: 18px;
+  background: var(--paper);
+  color: var(--ink);
+  font-weight: 550;
+}
+
+.scan-pages {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  flex: 0 0 240px;
+  padding: 16px 16px calc(16px + env(safe-area-inset-bottom));
+  border-left: 1px solid var(--line);
+  overflow-y: auto;
+}
+
+.scan-pages ol {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.scan-pages li {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: end;
+  gap: 4px 8px;
+}
+
+.scan-pages img {
+  grid-column: 1 / -1;
+  width: 100%;
+  background: #fff;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.4);
+}
+
+.scan-pages li span {
+  font: 16px var(--score);
+}
+
+@media (max-width: 700px) {
+  .scan-body {
+    flex-direction: column;
+  }
+  .scan-pages {
+    flex: none;
+    max-height: 40vh;
+    border-top: 1px solid var(--line);
+    border-left: 0;
+  }
+}
+
+/* ---- Performance lock and head turns ---- */
+.lock-badge {
+  position: fixed;
+  right: max(12px, env(safe-area-inset-right));
+  bottom: max(12px, env(safe-area-inset-bottom));
+  z-index: 15;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: rgba(31, 33, 35, 0.72);
+  color: var(--text);
+  opacity: 0.6;
+  touch-action: none;
+}
+
+.lock-badge > * {
+  grid-area: 1 / 1;
+}
+
+.lock-ring {
+  width: 48px;
+  height: 48px;
+  transform: rotate(-90deg);
+}
+
+.lock-ring circle {
+  fill: none;
+  stroke: var(--blue-soft);
+  stroke-width: 3;
+  stroke-dasharray: 132;
+  stroke-dashoffset: 132;
+}
+
+.lock-badge.is-holding {
+  opacity: 1;
+}
+
+.lock-badge.is-holding .lock-ring circle {
+  stroke-dashoffset: 0;
+  transition: stroke-dashoffset 0.9s linear;
+}
+
+.face-chip {
+  position: absolute;
+  top: calc(10px + var(--over-top));
+  right: 12px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 18px;
+  background: rgba(31, 33, 35, 0.8);
+  font-size: 14px;
+  font-weight: 550;
+}
+
+.face-watching {
+  color: var(--blue-soft);
+}
+
+.face-no-face {
+  color: var(--warn);
+}
+
+.is-locked .face-chip span {
+  display: none;
+}
+
+/* ---- Drone ---- */
+.drone-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.drone-head .tuner-note {
+  min-height: 0;
+  line-height: 1;
+}
+
+.drone-hz {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.drone-notes {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.drone-note {
+  min-height: 44px;
+  border-radius: 9px;
+  background: var(--bar-3);
+  font: 18px var(--score);
+}
+
+.drone-note.is-accidental {
+  background: var(--stand);
+}
+
+.drone-note.is-on {
+  background: var(--blue);
+  color: #fff;
+}
+
+.drone-volume {
+  grid-template-columns: 60px minmax(0, 1fr) 44px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+/* ---- Layers ---- */
+.layer-btn {
+  max-width: 170px;
+  min-height: 40px;
+  padding: 0 10px;
+  background: var(--bar-2);
+  font-weight: 500;
+}
+
+.layer-btn span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.layer-row .row-main[aria-checked='true'] .row-title::after {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-left: 8px;
+  border-radius: 50%;
+  background: var(--blue-soft);
+  vertical-align: middle;
+}
+
+.layer-eye:not(.is-on) {
+  color: var(--muted);
+}
+
+.layer-eye.is-on {
+  background: none;
+  color: var(--blue-soft);
+}
+
+.layer-add {
+  margin-top: 12px;
+}
+
+.stamp-namer {
+  position: absolute;
+  z-index: 3;
+  display: flex;
+  gap: 6px;
+  padding: 6px;
+  transform: translate(-50%, 8px);
+  border-radius: 12px;
+  background: var(--bar-2);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+  color: var(--text);
+}
+
+.stamp-namer input {
+  width: 220px;
+}
+
+/* ---- Page editor ---- */
+.page-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.page-tools-count {
+  margin-right: 6px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.page-tools .btn {
+  min-height: 40px;
+  padding: 0 11px;
+  font-size: 14px;
+}
+
+.page-tools select {
+  min-height: 40px;
+}
+
+.page-save {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+}
+
+.page-save-name {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-right: auto;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.page-save-name input {
+  width: min(320px, 60vw);
+  color: var(--text);
+}
+
+.thumb-page {
+  transition: transform 0.15s;
+}
+
+.thumb-blank {
+  aspect-ratio: 595 / 842;
+}
+
+.thumb.is-dim .thumb-page {
+  opacity: 0.45;
+}
+
+.thumb.is-dim .thumb-label em {
+  color: var(--warn);
+}
+
+.crop-scope {
+  margin: 0 18px 14px;
+}
+
+.crop-own {
+  margin: 4px 0 0;
+}

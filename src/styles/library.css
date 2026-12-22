@@ -1,0 +1,81 @@
+/* ---- Library: search, tags, details, backup ---- */
+.search-row {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  padding-left: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--stand);
+  color: var(--muted);
+}
+
+.search input {
+  flex: 1;
+  min-width: 0;
+  padding-left: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  outline: none;
+}
+
+.search:focus-within {
+  outline: 2px solid var(--blue-soft);
+  outline-offset: 2px;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.chip {
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 17px;
+  background: var(--bar-3);
+  font-size: 14px;
+}
+
+.chip.is-on {
+  background: var(--blue);
+  color: #fff;
+}
+
+.details-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: 1;
+  padding: 10px 0 14px;
+}
+
+.details-form label,
+.scan-name {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.details-form input,
+.scan-name input {
+  color: var(--text);
+}
+
+.backup-row p {
+  margin: 8px 4px 16px;
+  color: var(--muted);
+}

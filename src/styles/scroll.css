@@ -1,0 +1,99 @@
+/* ---- Scrolling layout ---- */
+.scroller {
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+}
+
+.scroller .ink-main {
+  touch-action: pan-y;
+}
+
+.scroller.is-annotating .ink-main {
+  touch-action: none;
+}
+
+.scroll-column {
+  position: relative;
+}
+
+.scroll-leaf {
+  position: absolute;
+}
+
+/* Pinched wider than the screen, the column also scrolls sideways. */
+.scroller.is-zoomed {
+  overflow-x: auto;
+  touch-action: pan-x pan-y;
+}
+
+.scroller.is-zoomed .ink-main {
+  touch-action: pan-x pan-y;
+}
+
+.scroller.is-zoomed.is-annotating .ink-main {
+  touch-action: none;
+}
+
+.scroll-column {
+  transform-origin: 0 0;
+}
+
+/* The controls stay at the bottom right of the screen however the column is scrolled. */
+.scroll-tools {
+  position: sticky;
+  bottom: calc(12px + var(--over-bottom));
+  left: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  box-sizing: border-box;
+  margin: -64px 0 12px;
+  padding: 0 12px;
+  pointer-events: none;
+}
+
+.scroll-tools > * {
+  pointer-events: auto;
+}
+
+.scroll-tools .zoom-reset {
+  position: static;
+}
+
+.autoscroll {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  width: fit-content;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--glass-2);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+}
+
+.autoscroll-speed {
+  min-width: 64px;
+  font: 18px/1 var(--score);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.autoscroll-speed small {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font: italic 11px var(--score);
+}
+
+.is-locked .autoscroll {
+  margin-right: 60px;
+}
+
+[hidden] {
+  display: none !important;
+}

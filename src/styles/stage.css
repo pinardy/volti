@@ -1,0 +1,117 @@
+/* ---- Stage and pages ---- */
+.stage {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.viewer {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  touch-action: none;
+}
+
+.viewer-cover {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  pointer-events: none;
+}
+
+.viewer-cover:empty {
+  display: none;
+}
+
+.viewer-message {
+  position: absolute;
+  inset: 40% 24px auto;
+  margin: 0;
+  text-align: center;
+  color: var(--muted);
+}
+
+.spread {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transform-origin: 0 0;
+}
+
+/* Only while a pinch, pan or glide is moving the page: a layer of its own the whole time would leave the music blurry once zoomed. */
+.viewer.is-moving .spread {
+  will-change: transform;
+}
+
+.leaf {
+  position: relative;
+  flex: none;
+  overflow: hidden;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5), 0 4px 22px rgba(0, 0, 0, 0.5);
+}
+
+.leaf + .leaf {
+  box-shadow: inset 1px 0 0 rgba(0, 0, 0, 0.16), 0 4px 22px rgba(0, 0, 0, 0.5);
+  clip-path: inset(-40px -40px -40px 0);
+}
+
+.sheet {
+  position: absolute;
+  inset: 0;
+  background: #fff;
+  overflow: hidden;
+}
+
+/* Holds the drawn page: a canvas handed over by the page cache, not one React makes. */
+.sheet-canvas {
+  position: absolute;
+  inset: 0;
+}
+
+.sheet canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.sheet-error {
+  position: absolute;
+  inset: 40% 12% auto;
+  margin: 0;
+  color: #555;
+  text-align: center;
+}
+
+/* Half-page turn: the top half already shows the next page. */
+.leaf-next {
+  position: absolute;
+  inset: 0;
+  clip-path: inset(0 0 50% 0);
+}
+
+.leaf-rule {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  left: 0;
+  border-top: 2px dashed var(--blue-pencil);
+  opacity: 0.75;
+  pointer-events: none;
+}
+
+.ribbon {
+  position: absolute;
+  top: 0;
+  right: 5%;
+  width: 18px;
+  height: 34px;
+  background: var(--red);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 76%, 0 100%);
+  pointer-events: none;
+}

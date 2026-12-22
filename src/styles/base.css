@@ -1,0 +1,144 @@
+/*
+  Volti. The chrome is the matte black of a music stand; the pages are the
+  only bright thing on screen. Accents are the two ends of a conductor's
+  pencil: blue for actions, red for warnings and the down-beat.
+*/
+:root {
+  --stand: #141516;
+  --bar: #1f2123;
+  --bar-2: #2a2d30;
+  --bar-3: #373b40;
+  --line: #3b3f44;
+  --text: #edebe6;
+  --muted: #a6a9ad;
+  --paper: #faf8f2;
+  --ink: #1b1c1e;
+  --blue: #3f6ad8;
+  --blue-soft: #9db6f5;
+  --blue-pencil: #2456c9;
+  --red: #d5483a;
+  --warn: #f0b45a;
+  /* Washes laid over the bars: hover, press, and the ring round a colour swatch. */
+  --hover: rgba(255, 255, 255, 0.07);
+  --press: rgba(255, 255, 255, 0.13);
+  --press-soft: rgba(255, 255, 255, 0.08);
+  --ring: rgba(255, 255, 255, 0.28);
+  /* Bars that float over the page. */
+  --glass: rgba(31, 33, 35, 0.94);
+  --glass-2: rgba(42, 45, 48, 0.94);
+  --shadow: rgba(0, 0, 0, 0.5);
+  --ui: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
+  --score: 'Iowan Old Style', 'Palatino Linotype', Palatino, 'Book Antiqua', Georgia, serif;
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+body {
+  background: var(--stand);
+  color: var(--text);
+  font: 16px/1.45 var(--ui);
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  border: 0;
+  background: none;
+  padding: 0;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+button:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+
+:focus-visible {
+  outline: 2px solid var(--blue-soft);
+  outline-offset: 2px;
+}
+
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* ---- Buttons ---- */
+.icon-btn {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  color: var(--text);
+}
+
+.icon-btn.is-on {
+  background: var(--blue);
+  color: #fff;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex: none;
+  min-height: 42px;
+  padding: 0 14px;
+  border-radius: 10px;
+  background: var(--bar-3);
+  font-weight: 550;
+  white-space: nowrap;
+}
+
+.btn.is-on,
+.btn-primary {
+  background: var(--blue);
+  color: #fff;
+}
+
+.btn-danger {
+  background: var(--red);
+  color: #fff;
+}
+
+.btn-large {
+  min-height: 52px;
+  padding: 0 22px;
+  font-size: 17px;
+}
+
+@media (hover: hover) {
+  .icon-btn:not(.is-on):not(:disabled):hover,
+  .menu-item:hover,
+  .row-main:hover {
+    background: var(--hover);
+  }
+}

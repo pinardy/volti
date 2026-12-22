@@ -1,0 +1,85 @@
+/* ---- Closing ----
+   Panels leave the way they came, a little faster. */
+.presence {
+  display: contents;
+}
+
+.is-closing,
+.is-closing * {
+  pointer-events: none !important;
+}
+
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes pop-out {
+  to {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.97);
+  }
+}
+
+@keyframes sink-out {
+  to {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+@keyframes slide-to-left {
+  to {
+    transform: translateX(-100%);
+  }
+}
+
+@keyframes slide-to-right {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes dialog-out {
+  to {
+    opacity: 0;
+    scale: 0.96;
+  }
+}
+
+.is-closing .scrim:not(.scrim-clear),
+.overview.is-closing,
+.gesture-hint.is-closing {
+  animation: fade-out 0.18s ease forwards;
+}
+
+.is-closing .drawer-left {
+  animation: slide-to-left 0.18s ease-in forwards;
+}
+
+.is-closing .drawer-right {
+  animation: slide-to-right 0.18s ease-in forwards;
+}
+
+.is-closing .dialog {
+  animation: dialog-out 0.16s ease-in forwards;
+}
+
+.menu.is-closing {
+  animation: pop-out 0.13s ease-in forwards;
+}
+
+.tools-card.is-closing {
+  animation: sink-out 0.16s ease-in forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .is-closing .drawer-left,
+  .is-closing .drawer-right,
+  .is-closing .dialog,
+  .menu.is-closing,
+  .tools-card.is-closing {
+    animation: fade-out 0.12s ease forwards;
+  }
+}

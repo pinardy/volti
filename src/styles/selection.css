@@ -1,0 +1,102 @@
+/* ---- Cropped pages and paper colour ---- */
+.crop-frame {
+  position: absolute;
+}
+
+.paper-sepia .crop-frame,
+.paper-sepia .thumb-page {
+  filter: sepia(0.42) saturate(1.15) brightness(0.95);
+}
+
+.paper-night .crop-frame,
+.paper-night .thumb-page {
+  filter: invert(0.9) hue-rotate(180deg);
+}
+
+.paper-night .leaf {
+  background: #1a1a1a;
+}
+
+/* ---- Selection, lasso and snip ---- */
+.marquee {
+  fill: rgba(36, 86, 201, 0.08);
+  stroke: var(--blue-pencil);
+  stroke-width: 1.2;
+  stroke-dasharray: 4 3;
+  vector-effect: non-scaling-stroke;
+}
+
+/* The eraser's reach while it is rubbing out. */
+.eraser-reach {
+  fill: rgba(128, 128, 128, 0.16);
+  stroke: rgba(60, 60, 60, 0.75);
+  stroke-width: 1.2;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+
+.marquee-snip {
+  fill: rgba(213, 72, 58, 0.08);
+  stroke: var(--red);
+}
+
+.sel-box {
+  fill: none;
+  stroke: var(--blue-pencil);
+  stroke-width: 1.4;
+  stroke-dasharray: 5 3;
+  vector-effect: non-scaling-stroke;
+}
+
+.sel-handle {
+  fill: #fff;
+  stroke: var(--blue-pencil);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+
+.ink-on.tool-select,
+.ink-on.tool-snip,
+.ink-on.tool-shape {
+  cursor: crosshair;
+}
+
+.sel-actions {
+  position: absolute;
+  z-index: 3;
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  transform: translate(-50%, calc(-100% - 8px));
+  border-radius: 12px;
+  background: var(--bar-2);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.sel-actions-below {
+  transform: translate(-50%, 8px);
+}
+
+.sel-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 40px;
+  padding: 0 11px;
+  border-radius: 9px;
+  font-size: 14px;
+  font-weight: 550;
+}
+
+@media (hover: hover) {
+  .sel-actions button:hover {
+    background: var(--bar-3);
+  }
+}
+
+.segments-inline {
+  margin: 0;
+  display: inline-flex;
+}

@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import App from './App';
 import { CrashScreen } from './components/CrashScreen';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import './styles.css';
+import './styles/index.css';
 import { installTooltips } from './tooltips';
 
 createRoot(document.getElementById('root')!).render(

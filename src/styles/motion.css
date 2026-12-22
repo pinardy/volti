@@ -1,0 +1,154 @@
+/* ---- Tap feedback ----
+   Tablets have no hover, so every control answers the press itself. */
+.icon-btn,
+.btn,
+.chip,
+.menu-item,
+.row-main,
+.tab-main,
+.tab-close,
+.tab-add,
+.page-count,
+.segments button,
+.sel-actions button,
+.swatch,
+.size-btn,
+.stamp-btn {
+  transition: background-color 0.12s ease, transform 0.12s ease, filter 0.12s ease, color 0.12s ease;
+}
+
+.icon-btn:not(.is-on):not(:disabled):active,
+.menu-item:not(:disabled):active,
+.row-main:active,
+.tab-close:active,
+.tab-add:active,
+.page-count:active,
+.segments button:not(.is-on):active,
+.sel-actions button:active,
+.size-btn:not(.is-on):active {
+  background: var(--press);
+}
+
+.tab:not(.is-active) .tab-main:active {
+  background: var(--press-soft);
+}
+
+.tab.is-active .tab-main:active,
+.tab.is-active .tab-close:active {
+  background: rgba(0, 0, 0, 0.07);
+}
+
+.btn:not(:disabled):active,
+.chip:active,
+.icon-btn.is-on:active {
+  filter: brightness(1.18);
+  transform: scale(0.96);
+}
+
+.icon-btn:not(:disabled):active,
+.swatch:active,
+.stamp-btn:active {
+  transform: scale(0.92);
+}
+
+/* ---- Motion ----
+   Things that open arrive; page turns stay instant. */
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.97);
+  }
+}
+
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+@keyframes slide-from-left {
+  from {
+    transform: translateX(-100%);
+  }
+}
+
+@keyframes slide-from-right {
+  from {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    scale: 0.96;
+  }
+}
+
+.scrim:not(.scrim-clear) {
+  animation: fade-in 0.2s ease;
+}
+
+.menu {
+  transform-origin: top right;
+  animation: pop-in 0.16s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+
+.drawer-left {
+  animation: slide-from-left 0.24s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+
+.drawer-right {
+  animation: slide-from-right 0.24s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+
+.dialog {
+  animation: dialog-in 0.18s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+
+.overview,
+.scan {
+  animation: fade-in 0.18s ease;
+}
+
+.tools-card,
+.toast span,
+.zoom-reset {
+  animation: rise-in 0.2s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+
+.banner,
+.welcome {
+  animation: fade-in 0.3s ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .menu,
+  .drawer-left,
+  .drawer-right,
+  .dialog,
+  .tools-card,
+  .toast span,
+  .zoom-reset,
+  .scrub-preview {
+    animation: fade-in 0.12s ease;
+  }
+  .btn:not(:disabled):active,
+  .chip:active,
+  .icon-btn:active,
+  .swatch:active,
+  .stamp-btn:active {
+    transform: none;
+  }
+  .switch::after,
+  .cover {
+    transition: none;
+  }
+}

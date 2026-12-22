@@ -1,0 +1,246 @@
+/* ---- Where you are, when the bars are hidden ---- */
+.page-flash {
+  position: absolute;
+  bottom: max(14px, env(safe-area-inset-bottom));
+  left: 50%;
+  z-index: 3;
+  padding: 4px 14px;
+  transform: translateX(-50%);
+  border-radius: 16px;
+  background: rgba(20, 21, 22, 0.78);
+  font: 17px var(--score);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  animation: flash 1.7s ease forwards;
+}
+
+@keyframes flash {
+  0% {
+    opacity: 0;
+  }
+  12%,
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* ---- Sliders and menus drawn to match ---- */
+input[type='range'] {
+  height: 44px;
+  margin: 0;
+  background: none;
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+}
+
+input[type='range']::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 3px;
+  background: linear-gradient(to right, var(--blue) var(--fill, 0%), var(--bar-3) var(--fill, 0%));
+}
+
+input[type='range']::-moz-range-track {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--bar-3);
+}
+
+input[type='range']::-moz-range-progress {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--blue);
+}
+
+input[type='range']::-webkit-slider-thumb {
+  width: 24px;
+  height: 24px;
+  margin-top: -9px;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.25), 0 2px 6px rgba(0, 0, 0, 0.4);
+  transition: transform 0.12s ease;
+  appearance: none;
+  -webkit-appearance: none;
+}
+
+input[type='range']::-moz-range-thumb {
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.25), 0 2px 6px rgba(0, 0, 0, 0.4);
+}
+
+input[type='range']:active::-webkit-slider-thumb {
+  transform: scale(1.15);
+}
+
+input[type='range']:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+select {
+  padding-right: 36px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' fill='none' stroke='%23a6a9ad' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 10l5 5 5-5'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 8px center;
+  background-size: 20px;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+}
+
+:root[data-theme='light'] select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' fill='none' stroke='%235a5d62' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 10l5 5 5-5'/%3E%3C/svg%3E");
+}
+
+/* ---- Covers in the paper colour ---- */
+.paper-sepia .cover img,
+.paper-sepia .scrub-page img {
+  filter: sepia(0.42) saturate(1.15) brightness(0.95);
+}
+
+.paper-night .cover img,
+.paper-night .scrub-page img {
+  filter: invert(0.9) hue-rotate(180deg);
+}
+
+.paper-night .cover,
+.paper-night .scrub-page {
+  background: #1a1a1a;
+}
+
+.paper-night .cover-placeholder {
+  color: #edebe6;
+}
+
+.paper-sepia .cover,
+.paper-sepia .scrub-page {
+  background: #efe3c8;
+}
+
+.row-note {
+  color: var(--muted, #9a9a9a);
+  font-weight: 400;
+}
+.restore-choice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.restore-choice p {
+  flex-basis: 100%;
+}
+
+.swatch-more {
+  position: relative;
+  cursor: pointer;
+}
+.swatch-more::before {
+  background: conic-gradient(#e53935, #fdd835, #43a047, #1e88e5, #8e24aa, #e53935);
+}
+.swatch-more input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+  border: 0;
+  padding: 0;
+}
+
+.menu-export {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px 10px 48px;
+}
+.menu-export-range {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.menu-export-range label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+}
+.menu-export-range input {
+  width: 56px;
+  height: 36px;
+  padding: 0 6px;
+  border-radius: 8px;
+  border: 1px solid var(--ring);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+/* ---- When something cannot be drawn ---- */
+.crash {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  width: min(620px, 100%);
+  height: 100%;
+  margin: 0 auto;
+  padding: 24px 28px 12vh;
+  overflow-y: auto;
+}
+
+.crash h1 {
+  margin: 0 0 12px;
+  font: italic 38px/1.15 var(--score);
+}
+
+.crash p {
+  margin: 0 0 28px;
+  color: var(--muted);
+  font-size: 17px;
+  line-height: 1.5;
+}
+
+.crash-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.crash .crash-status {
+  min-height: 1.5em;
+  margin: 18px 0 0;
+  color: var(--text);
+}
+
+/* In the top margin of the page, where it hides no music and lets taps through. */
+.marks-failed {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  left: 6px;
+  margin: 0 auto;
+  width: fit-content;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: var(--bar-2);
+  color: var(--text);
+  font-size: 13px;
+  text-align: center;
+  pointer-events: none;
+}
+
+.carried .marks-failed {
+  display: none;
+}
