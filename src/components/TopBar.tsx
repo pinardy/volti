@@ -6,6 +6,7 @@ import { guardScroll, startReorder } from '../reorder';
 import { useBackCloses } from '../back';
 import { useStore } from '../store';
 import type { Layout, PaperMode, Settings, Theme } from '../types';
+import { reloadForUpdate, useUpdate } from '../update';
 import { Icon, type IconName } from './Icon';
 
 type Toggle = { [K in keyof Settings]: Settings[K] extends boolean ? K : never }[keyof Settings];
@@ -75,8 +76,9 @@ function MoreMenu({ onClose, closing, byKeyboard }: { onClose(): void; closing: 
   const backRef = useRef<HTMLButtonElement>(null);
 
   // Opened with a key, the menu takes the focus, so the arrow keys work in it straight away.
+  // Not on the update, which a second press of the same key would start.
   useEffect(() => {
-    if (byKeyboard) menuRef.current?.querySelector<HTMLElement>('.menu-item:not(:disabled)')?.focus();
+    if (byKeyboard) menuRef.current?.querySelector<HTMLElement>('.menu-item:not(:disabled, .menu-update)')?.focus();
   }, [byKeyboard]);
 
   /** The row that was pressed is no longer there, so the focus goes to the one that leads back. */
@@ -87,6 +89,7 @@ function MoreMenu({ onClose, closing, byKeyboard }: { onClose(): void; closing: 
   };
 
   const faceTurns = useStore((s) => s.faceTurns);
+  const updateReady = useUpdate((s) => s.ready);
   const { setPanel, setLocked, setFaceTurns } = useStore.getState();
 
   const switchItem = (on: boolean, label: string, hint: string | null, onClick: () => void) => (
@@ -201,6 +204,18 @@ function MoreMenu({ onClose, closing, byKeyboard }: { onClose(): void; closing: 
       {!closing && <div className="scrim scrim-clear" onClick={onClose} />}
       <div className={`menu more-menu${deeper ? ' is-deeper' : ''}${closing ? ' is-closing' : ''}`} role="menu" aria-label="View options and export" ref={menuRef} onKeyDown={menuKeys}>
         <div className="menu-actions" role="group" aria-label="This score">
+          {/* The message about it lasts a few seconds. This stays for as long as the new version waits. */}
+          {updateReady && (
+            <button className="menu-item menu-update" role="menuitem" onClick={reloadForUpdate}>
+              <span className="menu-icon">
+                <Icon name="rotate" size={20} />
+              </span>
+              <span className="menu-text">
+                Update Volti
+                <small>A new version is ready</small>
+              </span>
+            </button>
+          )}
           <h3 className="menu-heading">This score</h3>
           {action('search', 'Find in this score', null, openPanel('search'))}
           {/* On a phone these two have no room in the bars. */}

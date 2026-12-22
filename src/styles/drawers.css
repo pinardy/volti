@@ -230,6 +230,25 @@ select {
   gap: 12px;
 }
 
+/* A new version waits: said quietly, under the buttons. */
+.welcome .welcome-update {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 6px;
+  margin: 14px 0 0;
+  font-size: 15px;
+}
+
+.welcome-update button {
+  min-height: 44px;
+  padding: 0 6px;
+  color: var(--blue-soft);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 5px;
+}
+
 /* ---- Jump-link banner and toast ---- */
 .banner {
   position: absolute;
