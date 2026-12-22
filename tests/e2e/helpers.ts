@@ -209,10 +209,17 @@ export async function closeMenu(page: Page) {
   await expect(page.locator('.menu')).toHaveCount(0);
 }
 
+/** On a phone, most settings are a level further into the menu. */
+async function deeperFor(page: Page, item: Locator) {
+  if (!(await item.isVisible())) await page.locator('.menu').getByRole('menuitem', { name: 'More settings' }).click();
+}
+
 /** Choose something in the menu that has a line of its own, such as "Magnifying glass". It closes the menu, unless it is a switch. */
 export async function menuItem(page: Page, name: string) {
   await openMenu(page);
-  await page.locator('.menu .menu-item', { hasText: new RegExp(`^${name}`) }).click();
+  const item = page.locator('.menu .menu-item', { hasText: new RegExp(`^${name}`) });
+  await deeperFor(page, item);
+  await item.click();
 }
 
 /** Turn one of the menu's switches on or off. */
@@ -225,6 +232,7 @@ export async function toggleSetting(page: Page, name: string) {
 export async function chooseSetting(page: Page, group: string, name: string) {
   await openMenu(page);
   const choice = page.getByRole('radiogroup', { name: group }).getByRole('radio', { name, exact: true });
+  await deeperFor(page, choice);
   await choice.click();
   await expect(choice).toBeChecked();
   await closeMenu(page);

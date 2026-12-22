@@ -13,15 +13,16 @@ import { startFaceTurns } from './faceTurns';
 import { ToolsCard } from './components/ToolsCard';
 import { TopBar } from './components/TopBar';
 import { Viewer } from './components/Viewer';
-import { Cover } from './components/Cover';
+import { TipsPanel } from './components/TipsPanel';
+import { Welcome } from './components/Welcome';
 import { Loupe } from './components/Loupe';
 import { NoteCard } from './components/NoteCard';
 import { PasswordDialog } from './components/PasswordDialog';
 import { SearchPanel } from './components/SearchPanel';
-import { isPdf, pickPdfs } from './files';
+import { isPdf } from './files';
+import { startHints, toastMs } from './hints';
 import { receiveFiles } from './openWith';
 import { usePresence } from './presence';
-import { usePaper } from './paper';
 import { takesColour, useStore } from './store';
 import { TOOL_KEYS } from './types';
 import { useSeamlessSwitch } from './viewerSwap';
@@ -111,66 +112,6 @@ function FaceTurns() {
   );
 }
 
-const STAFF = (
-  <svg viewBox="0 0 320 90" className="welcome-staff" aria-hidden="true">
-    <g stroke="currentColor" strokeWidth="1.2" opacity="0.45">
-      <path d="M0 25h320M0 35h320M0 45h320M0 55h320M0 65h320" />
-    </g>
-    <path d="M70 14c40-16 110-16 150 0" fill="none" stroke="var(--blue)" strokeWidth="3" strokeLinecap="round" />
-    <path d="M252 2v14M252 2h16v14" fill="none" stroke="var(--red)" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
-  </svg>
-);
-
-/** Shown when no score is open: a first-run invitation, or the scores played most recently. */
-function Welcome() {
-  const scores = useStore((s) => s.scores);
-  const { setPanel, openScore } = useStore.getState();
-  const paper = usePaper();
-  const recent = Object.values(scores)
-    .sort((a, b) => (b.openedAt ?? b.addedAt) - (a.openedAt ?? a.addedAt))
-    .slice(0, 6);
-
-  if (!recent.length) {
-    return (
-      <div className="welcome">
-        {STAFF}
-        <h1>Nothing on the stand yet</h1>
-        <p>Add your PDF parts and scores. Each one opens in its own tab, and everything is kept on this tablet so it works without a connection.</p>
-        <div className="welcome-actions">
-          <button className="btn btn-primary btn-large" onClick={pickPdfs}>
-            Add PDFs
-          </button>
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <div className={`welcome welcome-recent paper-${paper}`}>
-      <h1>Back to the music</h1>
-      <ul className="recent">
-        {recent.map((score) => (
-          <li key={score.id}>
-            <button className="cover-main" onClick={() => openScore(score.id)}>
-              <Cover score={score} />
-              <span className="cover-title">{score.name}</span>
-              {score.composer && <span className="cover-sub">{score.composer}</span>}
-            </button>
-          </li>
-        ))}
-      </ul>
-      <div className="welcome-actions">
-        <button className="btn btn-primary btn-large" onClick={() => setPanel('library')}>
-          Open the library
-        </button>
-        <button className="btn btn-large" onClick={pickPdfs}>
-          Add PDFs
-        </button>
-      </div>
-    </div>
-  );
-}
-
 /** Shown once, over the first score opened: where to tap. Any tap dismisses it. */
 function GestureHint() {
   const show = useStore((s) => s.ready && !s.gestureHintSeen && !!s.activeId && !s.locked && !s.annotating && !s.panel && !s.importing);
@@ -225,9 +166,7 @@ function Toast() {
   const [expired, setExpired] = useState(0);
   useEffect(() => {
     if (!toast) return;
-    // A toast that offers an action stays long enough to be read and reached.
-    // So does a long one, such as what was left out of an import.
-    const timer = setTimeout(() => setExpired(toast.at), toast.action ? 7000 : Math.min(12_000, Math.max(2600, toast.text.length * 60)));
+    const timer = setTimeout(() => setExpired(toast.at), toastMs(toast));
     return () => clearTimeout(timer);
   }, [toast]);
   const showing = toast && toast.at > expired ? toast : null;
@@ -249,6 +188,35 @@ function Toast() {
         </span>
       )}
     </div>
+  );
+}
+
+/** One-time hints about gestures nothing on screen shows. */
+function useHints() {
+  useEffect(
+    () =>
+      startHints({
+        wanted(hint) {
+          const s = useStore.getState();
+          // Two fingers and a press and hold are for a touch screen. Flags made before there were hints show the gesture is known.
+          if ((hint === 'undo' || hint === 'flag') && !navigator.maxTouchPoints) return false;
+          if (hint === 'flag' && Object.values(s.scores).some((score) => score.flags?.length)) return false;
+          return !s.hintsSeen.includes(hint);
+        },
+        free(hint) {
+          const s = useStore.getState();
+          if (s.locked || !s.activeId || !s.gestureHintSeen || s.panel || s.toolsOpen || s.openNote || s.pendingLink || s.importing || s.passwordAsk) return false;
+          // About reading, so not while marking. And with the bars gone again, the music goes on.
+          if ((hint === 'flag' || hint === 'loupe') && s.annotating) return false;
+          if (hint === 'flag' && !s.barsVisible) return false;
+          if (document.activeElement?.closest('input:not([type="range"]), textarea, select')) return false;
+          // No message is cut short, least of all one that offers Undo.
+          return !s.toast || Date.now() - s.toast.at >= toastMs(s.toast);
+        },
+        show: (text) => useStore.getState().showToast(text),
+        remember: (hint) => useStore.getState().rememberHint(hint),
+      }),
+    [],
   );
 }
 
@@ -318,6 +286,7 @@ export default function App() {
   const tools = usePresence(toolsOpen);
   const toolsBusy = useStore((s) => s.toolsBusy);
   useTheme();
+  useHints();
   const pendingLink = useStore((s) => s.pendingLink);
   const locked = useStore((s) => s.locked);
   const rev = useStore((s) => (s.activeId ? (s.scores[s.activeId]?.rev ?? 0) : 0));
@@ -345,6 +314,8 @@ export default function App() {
         e.preventDefault();
         return;
       }
+      // While the tips are read, the arrow and page keys scroll them.
+      if (s.panel === 'tips' && e.key !== 'Escape' && e.key !== '?') return;
       const mod = e.ctrlKey || e.metaKey;
       if (s.annotating && mod && !e.shiftKey && ['c', 'v', 'd'].includes(e.key.toLowerCase())) {
         e.preventDefault();
@@ -417,6 +388,9 @@ export default function App() {
           break;
         case '[':
           s.stepTab(-1);
+          break;
+        case '?':
+          if (!s.panel || s.panel === 'tips') s.setPanel(s.panel ? null : 'tips');
           break;
         case 'Escape':
           if (s.selection) s.setSelection(null);
@@ -504,6 +478,7 @@ export default function App() {
           <SearchPanel />
           <GoToPanel />
           <FlagsPanel />
+          <TipsPanel />
           <OverviewPanel />
           <CropPanel />
           <LayersPanel />

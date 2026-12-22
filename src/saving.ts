@@ -79,6 +79,8 @@ export function createSaver(host: SaverHost) {
     },
     /** What has been changed and not been stored yet. */
     waiting: (key: string): readonly WaitingChange[] => jobs.get(key)?.waiting ?? [],
+    /** Everything that somebody would miss if the window closed now. */
+    unsaved: (): [key: string, changes: WaitingChange[]][] => [...jobs].map(([key, job]): [string, WaitingChange[]] => [key, job.waiting.filter((c) => !c.quiet)]).filter(([, changes]) => changes.length),
     /** Let go of the changes to things that no longer exist. */
     drop(isGone: (key: string) => boolean) {
       for (const [key, job] of [...jobs]) {

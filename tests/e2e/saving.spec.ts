@@ -219,3 +219,37 @@ test('pages taken out in one window are gone in the other, with their markings',
   await expect(lines(other)).toHaveCount(1);
   expect(await count(page)).toBe(1);
 });
+
+test('what could not be saved before Volti was closed is there the next time', async ({ page }) => {
+  await openScore(page);
+  await page.keyboard.press('p');
+  await draw(page, 300);
+  await expect.poll(() => count(page)).toBe(1);
+  await fill(page, true);
+  await draw(page, 400);
+  await draw(page, 500);
+  await undo(page);
+  await expect(lines(page)).toHaveCount(2);
+  expect(await count(page)).toBe(1);
+  // The device has room again after the restart.
+  await page.reload();
+  await ready(page);
+  await expect(lines(page)).toHaveCount(2);
+  await expect.poll(() => count(page)).toBe(2);
+  // Used once, so that it cannot come back over what is done from here on.
+  expect(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('volti-unsaved')))).toEqual([]);
+});
+
+test('a marking made in the very moment of closing is kept', async ({ page }) => {
+  await openScore(page);
+  await page.keyboard.press('p');
+  for (let n = 1; n <= 6; n++) {
+    await page.evaluate(() => window.addEventListener('pointerup', () => setTimeout(() => location.reload()), { once: true, capture: true }));
+    const loaded = page.waitForEvent('load');
+    await draw(page, 200 + n * 60);
+    await loaded;
+    await ready(page);
+    await expect(lines(page)).toHaveCount(n);
+    await page.keyboard.press('p');
+  }
+});

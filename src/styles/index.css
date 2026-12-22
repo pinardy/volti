@@ -39,3 +39,7 @@
 @import './reorder.css';
 /* Page number, sliders, covers in the paper colour, what shows when drawing fails */
 @import './finish.css';
+/* The tips panel and hints */
+@import './tips.css';
+/* The card about keeping Volti on the Home Screen, and how safe the library is */
+@import './install.css';

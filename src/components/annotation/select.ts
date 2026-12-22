@@ -1,4 +1,5 @@
 import { hits, itemsInLasso, polylineD, unionBounds } from '../../geometry';
+import { gestureKnown, moment } from '../../hints';
 import { moveItem, scaleItem, useStore } from '../../store';
 import type { AnnotationContext, Gesture, GestureOf, Spot } from './context';
 import { commit } from './page';
@@ -56,7 +57,11 @@ export const moveMove = ({ press, setTransform }: AnnotationContext, g: GestureO
 };
 
 export const finishMove = (ctx: AnnotationContext, g: GestureOf<'move'>) => {
-  if (g.dx || g.dy) commit(ctx, ctx.itemsRef.current.map((item) => (g.ids.includes(item.id) ? moveItem(item, g.dx, g.dy) : item)));
+  if (g.dx || g.dy) {
+    commit(ctx, ctx.itemsRef.current.map((item) => (g.ids.includes(item.id) ? moveItem(item, g.dx, g.dy) : item)));
+    if (g.grabbed) gestureKnown('grab');
+    else if (useStore.getState().tool === 'select') moment('selectMove');
+  }
   // Picked up with the pen: put down and let go, ready to draw again.
   if (g.grabbed) useStore.getState().setSelection(null);
 };

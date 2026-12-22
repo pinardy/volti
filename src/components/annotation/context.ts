@@ -103,8 +103,8 @@ export interface AnnotationContext extends Pick<PageInput, 'scoreId' | 'page' | 
   press: RefObject<{ pointerId: number; x: number; y: number; at: number } | null>;
   /** The text editor was open when this press began: the tap closes it rather than starting another. */
   closingEditor: RefObject<boolean>;
-  /** A touch that stylus-only mode kept away from the ink. */
-  blockedTouch: RefObject<number | null>;
+  /** A touch that stylus-only mode kept away from the ink, and the widest its contact has been. */
+  blockedTouch: RefObject<{ pointerId: number; size: number } | null>;
   /** The touch that dropped a flag by being held. */
   flagged: RefObject<number | null>;
 

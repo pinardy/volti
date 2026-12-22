@@ -1,9 +1,12 @@
 import { useEffect, useState } from 'react';
+import { create } from 'zustand';
 import { failureText } from '../failure';
 import { usePresence } from '../presence';
 import { startReorder } from '../reorder';
 import { Cover } from './Cover';
+import { InstallCard, KeptLine } from './InstallCard';
 import { pickPdfs } from '../files';
+import { checkKept, useInstallCard } from '../keeping';
 import { usePaper } from '../paper';
 import { useStore } from '../store';
 import type { LibrarySort, Score, Setlist } from '../types';
@@ -334,6 +337,7 @@ function filterScores(list: Score[], query: string, sort: Sort) {
 
 function Scores({ onBackUp }: { onBackUp(): void }) {
   const backup = useBackupState();
+  const card = useInstallCard();
   const scores = useStore((s) => s.scores);
   const [query, setQuery] = useState('');
   // Kept with the settings, so the library opens in the order it was left in.
@@ -388,7 +392,9 @@ function Scores({ onBackUp }: { onBackUp(): void }) {
   return (
     <>
       {!folder && search}
-      {backup.nudge && (
+      <InstallCard onBackUp={onBackUp} />
+      {/* The card for iPad and iPhone asks for a backup as well: one of them is enough. */}
+      {backup.nudge && card !== 'home-screen' && (
         <div className="notice" role="status">
           <p>
             {backup.fresh} {backup.fresh === 1 ? 'score is' : 'scores are'} not in a backup yet. They live only on this device.
@@ -675,6 +681,7 @@ function BackupRow() {
       ?.estimate?.()
       .then((e) => setQuota(e.quota && e.usage !== undefined ? e.quota - e.usage : null))
       .catch(() => {});
+    void checkKept();
   }, [state.bytes]);
 
   let status = 'Nothing to back up yet.';
@@ -763,14 +770,25 @@ function BackupRow() {
           {quota !== null && `, with room for about ${megabytes(quota)} more`}.
         </p>
       )}
+      <KeptLine />
     </div>
   );
+}
+
+type View = 'scores' | 'setlists' | 'backup';
+/** Which part of the library is showing. Outside the panel, so that Backup can be opened from elsewhere. */
+const useView = create<{ view: View }>(() => ({ view: 'scores' }));
+const setView = (view: View) => useView.setState({ view });
+
+export function showBackup() {
+  setView('backup');
+  useStore.getState().setPanel('library');
 }
 
 export function LibraryPanel() {
   const open = useStore((s) => s.panel === 'library');
   const setPanel = useStore((s) => s.setPanel);
-  const [view, setView] = useState<'scores' | 'setlists' | 'backup'>('scores');
+  const view = useView((s) => s.view);
   const backupDue = useBackupState().due;
   const paper = usePaper();
   const { mounted, closing } = usePresence(open);

@@ -9,6 +9,7 @@ import { eraseAt, finishErase, penEraserButton, startErase, syncPenErasing } fro
 import { toPage } from './page';
 import { finishLasso, finishMove, finishScale, moveLasso, moveMove, moveScale, startDragOwn, startSelect } from './select';
 import { finishShape, moveShape, startShape } from './shape';
+import { hasStylus } from './stylus';
 import { handleTap } from './tap';
 import { flagAt, holdToFlag, linkAt, noteAt } from './targets';
 
@@ -54,12 +55,13 @@ export const onPointerDown = (ctx: AnnotationContext, e: LayerPointerEvent) => {
     // The stylus always wins: drop a stroke a finger had started, and whatever the resting hand was doing.
     dropGesture(ctx);
     gestures.penDown();
+    s.dropStylusHint();
   }
   if (gesture.current) return;
   closingEditor.current = editor !== null;
   if (e.pointerType === 'touch' && s.annotating && s.settings.stylusOnly) {
     // Stylus-only: a finger or palm never reaches the ink. The viewer still gets the touch for zooming and swiping.
-    blockedTouch.current = e.pointerId;
+    blockedTouch.current = { pointerId: e.pointerId, size: Math.max(e.width, e.height) };
     return;
   }
   press.current = { pointerId: e.pointerId, x: e.clientX, y: e.clientY, at: performance.now() };
@@ -116,8 +118,11 @@ const hover = (ctx: AnnotationContext, e: LayerPointerEvent) => {
 };
 
 export const onPointerMove = (ctx: AnnotationContext, e: LayerPointerEvent) => {
-  const { gesture, press, flagTimer, annotating } = ctx;
+  const { gesture, press, blockedTouch, flagTimer, annotating } = ctx;
   hover(ctx, e);
+  const blocked = blockedTouch.current;
+  // Read while it is down: a lifting finger no longer reports it.
+  if (blocked?.pointerId === e.pointerId) blocked.size = Math.max(blocked.size, e.width, e.height);
   // Also while the pen hovers, so the toolbar shows the eraser as soon as the button is pressed.
   if (e.pointerType === 'pen' && annotating) syncPenErasing(penEraserButton(e));
   const from = press.current;
@@ -164,11 +169,12 @@ export const onPointerUp = (ctx: AnnotationContext, e: LayerPointerEvent) => {
     return;
   }
   const g = gesture.current;
-  if (blockedTouch.current === e.pointerId) {
+  const blocked = blockedTouch.current;
+  if (blocked?.pointerId === e.pointerId) {
     blockedTouch.current = null;
-    // A finger-only user would otherwise wonder why nothing happens. Never shown once a stylus has been used.
+    // Someone without a stylus would otherwise wonder why nothing happens. A contact wider than a finger is a resting hand.
     const pinched = gestures.pinching || performance.now() - gestures.lastPinchAt < 400;
-    if (gestures.lastPenAt === -Infinity && !pinched) useStore.getState().hintStylusOnly();
+    if (!pinched && gestures.isFingertip(blocked.size, 0)) void hasStylus().then((has) => !has && useStore.getState().hintStylusOnly());
     return;
   }
   const pressed = press.current;
@@ -207,7 +213,7 @@ export const onPointerCancel = (ctx: AnnotationContext, e: LayerPointerEvent) =>
   window.clearTimeout(flagTimer.current);
   if (flagged.current === e.pointerId) flagged.current = null;
   press.current = null;
-  if (blockedTouch.current === e.pointerId) blockedTouch.current = null;
+  if (blockedTouch.current?.pointerId === e.pointerId) blockedTouch.current = null;
   if (gesture.current?.pointerId !== e.pointerId) return;
   gesture.current = null;
   resetLive(ctx);

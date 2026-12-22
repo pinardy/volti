@@ -1,3 +1,4 @@
+import { gestureKnown } from '../hints';
 import { pageSize } from '../pdf';
 import { findPlace } from '../places';
 import { uid, type Bookmark, type Flag, type JumpLink, type PagePoint, type Place } from '../types';
@@ -126,6 +127,7 @@ export const landmarksSlice: Slice<LandmarksSlice> = (set, get, { saveScore }) =
   addFlag(scoreId, { page, x, y }) {
     const score = get().scores[scoreId];
     if (!score) return;
+    gestureKnown('flag');
     const flag: Flag = { id: uid(), page, x, y, at: Date.now() };
     saveScore(scoreId, { flags: [...(score.flags ?? []), flag] });
     get().showToast('Flagged to practise. Tap the flag to add a few words.', { label: 'Undo', run: () => get().removeFlags(scoreId, [flag.id]) });

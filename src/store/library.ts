@@ -1,5 +1,6 @@
 import { forgetCover } from '../covers';
 import * as db from '../db';
+import type { Hint } from '../hints';
 import { loadDoc } from '../pdf';
 import { recallSession } from '../session';
 import type { CustomStamp, Score, Settings } from '../types';
@@ -45,6 +46,7 @@ export const librarySlice: Slice<LibrarySlice> = (set, get, { keeper, saveScore,
   backupSnoozedUntil: 0,
 
   async init() {
+    await keeper.recover();
     const [scoreList, setlists, session, settings, customStamps, lastBackupAt, backupSnoozedUntil, gestureHintSeen] = await Promise.all([
       db.getScores(),
       db.getSetlists(),
@@ -55,7 +57,7 @@ export const librarySlice: Slice<LibrarySlice> = (set, get, { keeper, saveScore,
       db.getValue<number>('backupSnoozedUntil'),
       db.getValue<boolean>('gestureHintSeen'),
     ]);
-    const [pen, folders] = await Promise.all([db.getValue<Partial<PenSetup>>('pen'), db.getValue<string[]>('folders')]);
+    const [pen, folders, hintsSeen] = await Promise.all([db.getValue<Partial<PenSetup>>('pen'), db.getValue<string[]>('folders'), db.getValue<Hint[]>('hintsSeen')]);
     const scores = Object.fromEntries(scoreList.map((s) => [s.id, s]));
     const tabs = (session?.tabs ?? []).filter((id) => scores[id]);
     const activeId = session?.activeId && tabs.includes(session.activeId) ? session.activeId : (tabs[0] ?? null);
@@ -63,7 +65,7 @@ export const librarySlice: Slice<LibrarySlice> = (set, get, { keeper, saveScore,
     if (activeId) void loadDoc(activeId).catch(() => {});
     const positions = Object.fromEntries(scoreList.map((s) => [s.id, { page: Math.min(session?.pages?.[s.id] ?? (s.lastPage || 1), s.pageCount), half: false }]));
     set({ ready: true, scores, setlists, tabs, activeId, positions, settings: { ...DEFAULT_SETTINGS, ...settings }, customStamps: customStamps ?? [] });
-    set({ lastBackupAt: lastBackupAt ?? null, backupSnoozedUntil: backupSnoozedUntil ?? 0, gestureHintSeen: !!gestureHintSeen });
+    set({ lastBackupAt: lastBackupAt ?? null, backupSnoozedUntil: backupSnoozedUntil ?? 0, gestureHintSeen: !!gestureHintSeen, hintsSeen: hintsSeen ?? [] });
     // The pen as it was left: tool, colours and each tool's size.
     if (pen) get().applyPen(pen);
     set({ folders: folders ?? [] });

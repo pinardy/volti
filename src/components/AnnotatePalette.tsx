@@ -51,19 +51,32 @@ const QUICK_TOOLS: ToolDef[] = [
   { tool: 'eraser', icon: 'eraser', label: 'Eraser' },
 ];
 
-/** The rest live in the More menu. The one used last keeps a place on the palette. */
-const EXTRA_TOOLS: ToolDef[] = [
-  { tool: 'stamp', icon: 'stamp', label: 'Stamps' },
-  { tool: 'text', icon: 'text', label: 'Text' },
-  { tool: 'note', icon: 'note', label: 'Note' },
-  { tool: 'shape', icon: 'shape', label: 'Lines and shapes', short: 'Shapes' },
-  { tool: 'select', icon: 'lasso', label: 'Select' },
-  { tool: 'snip', icon: 'snip', label: 'Copy part of the page', short: 'Copy bars' },
-  { tool: 'link', icon: 'link', label: 'Jump link' },
-  { tool: 'cut', icon: 'cut', label: 'Cut a passage', short: 'Cut' },
-  { tool: 'carry', icon: 'turn', label: 'Turn early: bring bars to the next page', short: 'Turn early' },
-  { tool: 'place', icon: 'goto', label: 'Mark bars and letters', short: 'Bars, letters' },
+/** The rest live in the More menu, by what they are for. The one used last keeps a place on the palette. */
+const TOOL_GROUPS: { id: string; name: string; tools: ToolDef[] }[] = [
+  {
+    id: 'mark',
+    name: 'Mark the page',
+    tools: [
+      { tool: 'stamp', icon: 'stamp', label: 'Stamps' },
+      { tool: 'text', icon: 'text', label: 'Text' },
+      { tool: 'note', icon: 'note', label: 'Note' },
+      { tool: 'shape', icon: 'shape', label: 'Lines and shapes', short: 'Shapes' },
+      { tool: 'select', icon: 'lasso', label: 'Select' },
+      { tool: 'snip', icon: 'snip', label: 'Copy part of the page', short: 'Copy bars' },
+    ],
+  },
+  {
+    id: 'setup',
+    name: 'Set up the score',
+    tools: [
+      { tool: 'link', icon: 'link', label: 'Jump link' },
+      { tool: 'cut', icon: 'cut', label: 'Cut a passage', short: 'Cut' },
+      { tool: 'carry', icon: 'turn', label: 'Turn early: bring bars to the next page', short: 'Turn early' },
+      { tool: 'place', icon: 'goto', label: 'Mark bars and letters', short: 'Bars, letters' },
+    ],
+  },
 ];
+const EXTRA_TOOLS = TOOL_GROUPS.flatMap((g) => g.tools);
 
 const DOCKS: { dock: PaletteDock; label: string }[] = [
   { dock: 'left', label: 'Left' },
@@ -339,14 +352,19 @@ function MoreMenu({ onClose }: { onClose(): void }) {
   const { setTool, paste, setPanel, updateSettings } = useStore.getState();
   return (
     <>
-      <div className="tool-tiles" role="group" aria-label="More tools">
-        {EXTRA_TOOLS.map(({ tool: t, icon, label, short }) => (
-          <button key={t} className={`tool-tile${tool === t ? ' is-on' : ''}`} aria-label={label} aria-pressed={tool === t} aria-keyshortcuts={toolKey(t)} onClick={() => (tool === t ? onClose() : setTool(t))}>
-            <Icon name={icon} />
-            <span>{short ?? label}</span>
-          </button>
-        ))}
-      </div>
+      {TOOL_GROUPS.map(({ id, name, tools }) => (
+        <div key={id} className="tool-group" role="group" aria-labelledby={`tools-${id}`}>
+          <h3 id={`tools-${id}`}>{name}</h3>
+          <div className={`tool-tiles tool-tiles-${id}`}>
+            {tools.map(({ tool: t, icon, label, short }) => (
+              <button key={t} className={`tool-tile${tool === t ? ' is-on' : ''}`} aria-label={label} aria-pressed={tool === t} aria-keyshortcuts={toolKey(t)} onClick={() => (tool === t ? onClose() : setTool(t))}>
+                <Icon name={icon} />
+                <span>{short ?? label}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      ))}
       <hr />
       <button
         className="menu-item"
@@ -726,7 +744,7 @@ export function AnnotatePalette() {
           <Icon name="more" />
         </button>
         <span className="palette-rule" />
-        <button className="icon-btn" aria-label="Undo" data-tip="Undo. Or tap the page with two fingers" disabled={!history?.undo.length} onClick={undo}>
+        <button className="icon-btn" aria-label="Undo" data-tip="Undo. Or tap the page with two fingers" disabled={!history?.undo.length} onClick={() => undo('button')}>
           <Icon name="undo" />
         </button>
         <button className="icon-btn" aria-label="Redo" data-tip="Redo. Or tap the page with three fingers" disabled={!history?.redo.length} onClick={redo}>

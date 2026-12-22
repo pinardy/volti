@@ -1,3 +1,4 @@
+import { gestureKnown, moment, type Hint } from '../hints';
 import type { PagePoint, Settings } from '../types';
 import { DEFAULT_SETTINGS } from './shared';
 import type { Slice, State } from './state';
@@ -7,9 +8,13 @@ export interface ToastAction {
   run(): void;
 }
 
-type Panel = 'library' | 'search' | 'marks' | 'overview' | 'crop' | 'scan' | 'layers' | 'pages' | 'goto' | 'flags' | null;
+type Panel = 'library' | 'search' | 'marks' | 'overview' | 'crop' | 'scan' | 'layers' | 'pages' | 'goto' | 'flags' | 'tips' | null;
 
+/** What hintStylusOnly has said: how often in this visit, and the last time. */
 let stylusHints = 0;
+let stylusHint: State['toast'] = null;
+/** The message can be read and its button reached for this long (see Toast in App.tsx). */
+const HINT_MS = 7000;
 
 export interface InterfaceSlice {
   settings: Settings;
@@ -27,6 +32,8 @@ export interface InterfaceSlice {
   toast: { text: string; at: number; action?: ToastAction } | null;
   /** The one-time picture of the tap zones has been dismissed. */
   gestureHintSeen: boolean;
+  /** One-time hints that need not be shown (again): shown before, or about something the person does already. */
+  hintsSeen: Hint[];
   /** Performance lock: only page turns and jump links work. */
   locked: boolean;
   /** Turn pages by turning your head (front camera). On for this visit only. */
@@ -41,9 +48,12 @@ export interface InterfaceSlice {
   setOpenNote(note: State['openNote']): void;
   setLoupe(on: boolean): void;
   showToast(text: string, action?: ToastAction): void;
-  /** Explain why a finger left no mark (shown a few times at most, and never once a stylus is in use). */
+  /** Explain why a finger left no mark, and offer to change that (a few times at most). Not for someone with a stylus: see annotation/stylus.ts. */
   hintStylusOnly(): void;
+  /** A stylus is at work after all: take the offer away before the resting hand finds it. */
+  dropStylusHint(): void;
   dismissGestureHint(): void;
+  rememberHint(hint: Hint): void;
   setLocked(locked: boolean): void;
   setFaceTurns(on: boolean): void;
 }
@@ -60,6 +70,7 @@ export const interfaceSlice: Slice<InterfaceSlice> = (set, get, { keeper }) => (
   loupe: false,
   toast: null,
   gestureHintSeen: false,
+  hintsSeen: [],
   locked: false,
   faceTurns: false,
 
@@ -92,6 +103,7 @@ export const interfaceSlice: Slice<InterfaceSlice> = (set, get, { keeper }) => (
   },
 
   setBarsVisible(barsVisible) {
+    if (barsVisible && !get().barsVisible) moment('pause');
     set({ barsVisible });
   },
 
@@ -102,6 +114,7 @@ export const interfaceSlice: Slice<InterfaceSlice> = (set, get, { keeper }) => (
   },
 
   setLoupe(loupe) {
+    if (loupe) gestureKnown('loupe');
     set({ loupe });
   },
 
@@ -110,15 +123,38 @@ export const interfaceSlice: Slice<InterfaceSlice> = (set, get, { keeper }) => (
   },
 
   hintStylusOnly() {
-    if (stylusHints >= 3) return;
+    // While it is up, another stroke must not swap the button under the finger that goes for it, nor use up a turn.
+    const up = !!stylusHint && get().toast === stylusHint && Date.now() - stylusHint.at < HINT_MS;
+    if (up || stylusHints >= 3) return;
     stylusHints += 1;
-    get().showToast('Only a stylus marks the page. To draw with a finger too, tap ⋯ on the palette and turn on Draw with a finger.');
+    get().showToast('Drawing with a finger is off.', {
+      label: 'Turn on',
+      run() {
+        // Now they know: turning it off again later is a choice, not a puzzle.
+        stylusHints = 3;
+        get().updateSettings({ stylusOnly: false });
+        get().showToast('Your finger draws now. To go back, tap ⋯ on the palette and turn off Draw with a finger.');
+      },
+    });
+    stylusHint = get().toast;
+  },
+
+  dropStylusHint() {
+    if (stylusHint && get().toast === stylusHint) set({ toast: null });
   },
 
   dismissGestureHint() {
     if (get().gestureHintSeen) return;
     set({ gestureHintSeen: true });
     keeper.saveOwn('gestureHintSeen', null, true);
+  },
+
+  rememberHint(hint) {
+    const before = get().hintsSeen;
+    if (before.includes(hint)) return;
+    const hintsSeen = [...before, hint];
+    set({ hintsSeen });
+    keeper.saveOwn('hintsSeen', before, hintsSeen);
   },
 
   setLocked(locked) {

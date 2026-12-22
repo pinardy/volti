@@ -18,7 +18,7 @@ export function useAnnotationContext({ scoreId, page, pt, markScale, items, allI
   const gesture = useRef<Gesture | null>(null);
   const press = useRef<{ pointerId: number; x: number; y: number; at: number } | null>(null);
   const closingEditor = useRef(false);
-  const blockedTouch = useRef<number | null>(null);
+  const blockedTouch = useRef<{ pointerId: number; size: number } | null>(null);
   const flagged = useRef<number | null>(null);
 
   const [live, setLive] = useState<Live | null>(null);

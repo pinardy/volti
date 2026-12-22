@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { gestures, scrollBus, underBars } from '../gestures';
+import { moment } from '../hints';
 import { pageSize } from '../pdf';
 import { usePaper } from '../paper';
 import { useStore } from '../store';
@@ -145,6 +146,7 @@ export function ScrollViewer({ scoreId }: { scoreId: string }) {
     if (columnRef.current) columnRef.current.style.transform = '';
     const a = anchor.current;
     anchor.current = null;
+    if (zoom > 1 && !savedZooms.has(scoreId) && !useStore.getState().annotating) moment('zoom');
     if (zoom > 1) savedZooms.set(scoreId, zoom);
     else savedZooms.delete(scoreId);
     if (!a) return;
