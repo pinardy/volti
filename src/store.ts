@@ -3,6 +3,7 @@ import * as db from './db';
 import { scrollBus } from './gestures';
 import { PasswordDeclined, forgetDoc, inspectPdf, loadDoc, pageSize, releaseDoc } from './pdf';
 import { findPlace } from './places';
+import { carriesOn } from './carry';
 import { forgetCover } from './covers';
 import { STAMP_BY_KIND } from './stamps';
 import { DEFAULT_LAYER, layersOf, uid, type CustomStamp, type Layer, type Bookmark, type EraserMode, type Item, type JumpLink, type PagePoint, type Position, type Score, type Setlist, type Settings, type ShapeKind, type Tool, type Flag, type Place } from './types';
@@ -28,10 +29,11 @@ export const MIN_OPACITY = 0.2;
 export const NOTE_SIZE = 18;
 
 export type SizedTool = 'pen' | 'highlighter' | 'eraser' | 'shape' | 'text' | 'stamp';
-export const isSized = (tool: Tool): tool is SizedTool => !['select', 'snip', 'link', 'note', 'cut', 'place'].includes(tool);
+export const isSized = (tool: Tool): tool is SizedTool => !['select', 'snip', 'link', 'note', 'cut', 'place', 'carry'].includes(tool);
 /** Tools whose marks take the colour in hand. Select does so only for what is selected. */
-export const takesColour = (tool: Tool) => !['eraser', 'snip', 'link', 'note', 'cut', 'place'].includes(tool);
+export const takesColour = (tool: Tool) => !['eraser', 'snip', 'link', 'note', 'cut', 'place', 'carry'].includes(tool);
 /** The tools for a quick mark in rehearsal. They keep fixed places on the palette; the rest share one. */
+const SETUP_TOOLS: Tool[] = ['cut', 'place', 'carry'];
 export const isQuickTool = (tool: Tool) => tool === 'pen' || tool === 'highlighter' || tool === 'eraser';
 /** Stamps offered before any have been chosen, and how many recent ones are kept. */
 const STARTER_STAMPS = ['accent', 'breath', 'cresc', 'dim', 'sharp', 'watch'];
@@ -97,8 +99,9 @@ export function pageBeside(page: number, dir: 1 | -1, count: number, cut: readon
  * Where a page turn lands within a score, or null at its first or last page (where the turn
  * carries on into the next tab instead). The viewer uses this too, to draw those pages ahead of the turn.
  * Pages that are cut are passed over. Of two pages side by side, both have to be.
+ * A page whose last bars are carried over (`carried`) turns in one go, never by half: the next page shows those bars itself.
  */
-export function turned(pos: Position, dir: 1 | -1, count: number, spread: boolean, halfTurns: boolean, cut: readonly number[] = []): Position | null {
+export function turned(pos: Position, dir: 1 | -1, count: number, spread: boolean, halfTurns: boolean, cut: readonly number[] = [], carried: (page: number) => boolean = () => false): Position | null {
   const at = (page: number | null, half = false) => (page === null ? null : { page, half });
   if (spread) {
     const left = pos.page - ((pos.page - 1) % 2);
@@ -107,11 +110,18 @@ export function turned(pos: Position, dir: 1 | -1, count: number, spread: boolea
   }
   const next = pageBeside(pos.page, dir, count, cut);
   if (halfTurns) {
-    if (dir === 1) return pos.half || next === null ? at(next) : at(pos.page, true);
-    return pos.half ? at(pos.page) : at(next, true);
+    if (dir === 1) return pos.half || next === null || carried(pos.page) ? at(next) : at(pos.page, true);
+    return pos.half ? at(pos.page) : at(next, next === null || !carried(next));
   }
   return at(next);
 }
+
+/** Tells whether the last bars of a page are carried over to the next, for a score's pages whose markings are loaded (those on screen and next to them). */
+export const carriedFrom = (scoreId: string) => (page: number) => {
+  const { scores, items } = useStore.getState();
+  const hidden = new Set(layersOf(scores[scoreId] ?? {}).filter((l) => !l.visible).map((l) => l.id));
+  return carriesOn(items[pageKey(scoreId, page)], hidden).length > 0;
+};
 
 /** Where a score is entered: its first page that is played, or coming from behind its last. */
 const firstPlayed = (score: Score, dir: 1 | -1) => (dir === 1 ? pageBeside(0, 1, score.pageCount, score.cutPages) : pageBeside(score.pageCount + 1, -1, score.pageCount, score.cutPages)) ?? 1;
@@ -146,7 +156,7 @@ export function scaleItem(item: Item, k: number, ox: number, oy: number): Item {
   const sx = (x: number) => ox + (x - ox) * k;
   const sy = (y: number) => oy + (y - oy) * k;
   if (item.type === 'stroke') return { ...item, width: item.width * k, points: item.points.map((n, i) => (i % 2 ? sy(n) : sx(n))) };
-  if (item.type === 'image' || item.type === 'cut') return { ...item, x: sx(item.x), y: sy(item.y), w: item.w * k, h: item.h * k };
+  if (item.type === 'image' || item.type === 'cut' || item.type === 'carry') return { ...item, x: sx(item.x), y: sy(item.y), w: item.w * k, h: item.h * k };
   return { ...item, x: sx(item.x), y: sy(item.y), size: item.size * k };
 }
 
@@ -386,7 +396,7 @@ export const useStore = create<State>((set, get) => {
     const sel = get().selection;
     if (!sel) return;
     const items = get().items[pageKey(sel.scoreId, sel.page)] ?? [];
-    const dyed = items.map((i) => (!sel.ids.includes(i.id) || i.type === 'image' || i.type === 'note' || i.type === 'cut' || (i.type === 'stroke' && i.tool === 'highlighter') || i.color === color ? i : { ...i, color }));
+    const dyed = items.map((i) => (!sel.ids.includes(i.id) || i.type === 'image' || i.type === 'note' || i.type === 'cut' || i.type === 'carry' || (i.type === 'stroke' && i.tool === 'highlighter') || i.color === color ? i : { ...i, color }));
     if (dyed.some((item, n) => item !== items[n])) get().commitItems(sel.scoreId, sel.page, dyed);
   };
 
@@ -607,7 +617,7 @@ export const useStore = create<State>((set, get) => {
       if (!get().pendingLink) get().endQuickInk();
       if (!keepBars && settings.autoHideBars && get().barsVisible && !get().annotating && !get().pendingLink) set({ barsVisible: false });
       if (settings.layout === 'scroll') return scrollBus.emit(dir);
-      const to = turned(positions[activeId] ?? { page: 1, half: false }, dir, scores[activeId].pageCount, spread, settings.halfTurns, scores[activeId].cutPages);
+      const to = turned(positions[activeId] ?? { page: 1, half: false }, dir, scores[activeId].pageCount, spread, settings.halfTurns, scores[activeId].cutPages, carriedFrom(activeId));
       if (to) return get().setPosition(activeId, to);
 
       // At the first or last page: carry on into the neighbouring tab.
@@ -1137,7 +1147,9 @@ export const useStore = create<State>((set, get) => {
 
     setAnnotating(on) {
       // Leaving keeps the bars as they are: the palette floats, so nothing else needs to move.
-      set({ annotating: on, quickInk: false, barsVisible: on ? true : get().barsVisible, selection: null, pendingLink: on ? get().pendingLink : null });
+      // Tools for setting a score up are put away when done, so a stylus on the page writes again instead of boxing more bars.
+      const tool = !on && SETUP_TOOLS.includes(get().tool) ? 'pen' : get().tool;
+      set({ annotating: on, tool, quickInk: false, barsVisible: on ? true : get().barsVisible, selection: null, pendingLink: on ? get().pendingLink : null });
     },
     setTool(tool) {
       const quick = isQuickTool(tool);

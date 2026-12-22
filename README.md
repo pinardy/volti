@@ -23,6 +23,7 @@ The name comes from *volti subito* (V.S.), the marking that tells you to turn th
 - 🔒 **Performance lock**: only page turns work until you unlock it.
 - 🎯 **Go to a bar or letter**: mark the rehearsal letters or the first bar of each page once, then “from C” or “bar 112” is a tap or two away (G on a keyboard). Bars in between are worked out.
 - ⏭️ **Cuts**: drag a box over what is not played to grey it out. Turning pages skips a page that is cut whole.
+- ↪️ **Turn early**: for a page turn that comes while both hands are busy, box the last bars of the page from an earlier rest onward. They also show at the top of the next page, so you turn at the rest and read on.
 - 🚩 **Flag it for later**: press and hold a finger where something went wrong. The list of flags, across all your scores, is there to tick off when you practise.
 - 🔎 **Find** words in a score: its printed text (when it is not a scan), and the text and notes you wrote. A **magnifying glass** enlarges a cramped passage without zooming the page.
 - 🔒 **Password-protected PDFs** open once you give the password. Volti keeps an unlocked copy on the device.

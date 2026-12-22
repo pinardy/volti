@@ -1,6 +1,6 @@
 /** All page coordinates are PDF points in the page's upright (rotated) view, origin top-left. */
 
-export type Tool = 'pen' | 'highlighter' | 'eraser' | 'shape' | 'text' | 'stamp' | 'select' | 'snip' | 'link' | 'note' | 'cut' | 'place';
+export type Tool = 'pen' | 'highlighter' | 'eraser' | 'shape' | 'text' | 'stamp' | 'select' | 'snip' | 'link' | 'note' | 'cut' | 'place' | 'carry';
 
 /** A key for each annotation tool, for a tablet with a keyboard. */
 export const TOOL_KEYS: Record<string, Tool> = { p: 'pen', h: 'highlighter', e: 'eraser', s: 'stamp', t: 'text', l: 'shape', v: 'select', b: 'snip', k: 'link', n: 'note', c: 'cut', m: 'place' };
@@ -88,11 +88,22 @@ export interface CutItem {
   h: number;
 }
 
+/** Bars that are also shown at the top of the next page, so the page can be turned before they are played. */
+export interface CarryItem {
+  id: string;
+  type: 'carry';
+  /** Top-left corner and size, in points. */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
 /** A page that is cut whole, as a marking to draw over it. */
 export const wholeCut = (w: number, h: number): CutItem => ({ id: 'whole', type: 'cut', x: 0, y: 0, w, h });
 
 /** Every marking belongs to a layer; markings saved before layers existed belong to the first one. */
-export type Item = (StrokeItem | TextItem | StampItem | ImageItem | NoteItem | CutItem) & { layer?: string };
+export type Item = (StrokeItem | TextItem | StampItem | ImageItem | NoteItem | CutItem | CarryItem) & { layer?: string };
 
 export interface Layer {
   id: string;

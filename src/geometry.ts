@@ -80,6 +80,10 @@ export function hits(item: Item, x: number, y: number, radius: number): boolean 
     return false;
   }
   const b = bounds(item);
+  if (item.type === 'carry') {
+    // Only by its edges: the bars inside are there to be written on.
+    return [[b.x0, b.y0, b.x1, b.y0], [b.x1, b.y0, b.x1, b.y1], [b.x1, b.y1, b.x0, b.y1], [b.x0, b.y1, b.x0, b.y0]].some(([ax, ay, bx, by]) => distToSegment(x, y, ax, ay, bx, by) <= radius);
+  }
   if (item.type === 'cut') {
     // Only by the lines that show: the music under it, and what is written there, stays within reach.
     const lines = [[b.x0, b.y0, b.x1, b.y0], [b.x1, b.y0, b.x1, b.y1], [b.x1, b.y1, b.x0, b.y1], [b.x0, b.y1, b.x0, b.y0], [b.x0, b.y0, b.x1, b.y1], [b.x0, b.y1, b.x1, b.y0]];
@@ -130,7 +134,7 @@ function measure(item: Item): Box {
     const width = Math.max(...lines.map((line) => textWidth(line, item.size)));
     return { x0: item.x, y0: item.y - item.size, x1: item.x + width, y1: item.y + (lines.length - 1) * item.size * TEXT_LINE + item.size * 0.3 };
   }
-  if (item.type === 'image' || item.type === 'cut') return { x0: item.x, y0: item.y, x1: item.x + item.w, y1: item.y + item.h };
+  if (item.type === 'image' || item.type === 'cut' || item.type === 'carry') return { x0: item.x, y0: item.y, x1: item.x + item.w, y1: item.y + item.h };
   if (item.type === 'note') return { x0: item.x - item.size / 2, y0: item.y - item.size / 2, x1: item.x + item.size / 2, y1: item.y + item.size / 2 };
   const { hw, hh } = stampExtent(item.kind, item.size);
   return { x0: item.x - hw, y0: item.y - hh, x1: item.x + hw, y1: item.y + hh };
@@ -405,7 +409,7 @@ export function rotateItem<T extends Item>(item: T, deg: number, w: number, h: n
     const [cx, cy] = map(item.x + item.w / 2, item.y + item.h / 2);
     return { ...item, x: cx - item.w / 2, y: cy - item.h / 2 };
   }
-  if (item.type === 'cut') {
+  if (item.type === 'cut' || item.type === 'carry') {
     const [cx, cy] = map(item.x + item.w / 2, item.y + item.h / 2);
     const [cw, ch] = r === 180 ? [item.w, item.h] : [item.h, item.w];
     return { ...item, x: cx - cw / 2, y: cy - ch / 2, w: cw, h: ch };

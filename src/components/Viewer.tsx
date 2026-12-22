@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from 'react';
 import { gestures, underBars } from '../gestures';
 import { drawAhead, type PageSpec } from '../pageCache';
 import { pageSize } from '../pdf';
 import { usePaper } from '../paper';
-import { pageBeside, pageKey, turned, useStore } from '../store';
-import type { Crop, Position } from '../types';
+import { carriesOn, type CarriedBox } from '../carry';
+import { carriedFrom, pageBeside, pageKey, turned, useStore } from '../store';
+import { layersOf, type Crop, type Position } from '../types';
 import { warmInk } from './Ink';
 import { PageView } from './PageView';
 import { ScrollViewer } from './ScrollViewer';
@@ -19,6 +20,21 @@ export function CroppedPage(props: { scoreId: string; page: number; pt: { w: num
       <PageView scoreId={props.scoreId} page={props.page} pt={pt} width={pt.w * scale} pixelScale={props.pixelScale} />
     </div>
   );
+}
+
+/** Room between bars brought forward from the page before and the page itself, in CSS pixels. */
+const STRIP_GAP = 7;
+
+/** Bars from the page before, as they are shown above a page. */
+interface Strip {
+  page: number;
+  size: { w: number; h: number };
+  scale: number;
+  crop: Crop;
+  top: number;
+  left: number;
+  width: number;
+  height: number;
 }
 
 interface View {
@@ -167,11 +183,29 @@ function PagedViewer({ scoreId }: { scoreId: string }) {
   for (let p = Math.max(1, shown[0] - reach); p <= Math.min(count, shown[shown.length - 1] + reach); p++) needed.push(p);
   // A turn may pass over pages that are cut.
   for (const dir of [1, -1] as const) {
-    const to = turned({ page, half }, dir, count, spread, halfTurns, cut);
+    const to = turned({ page, half }, dir, count, spread, halfTurns, cut, carriedFrom(scoreId));
     for (const p of to ? [to.page, spread ? to.page + 1 : following(to.page)] : []) if (p && p <= count && !needed.includes(p)) needed.push(p);
   }
   const beyond = half ? following(page) : null;
   if (beyond && !needed.includes(beyond)) needed.push(beyond);
+  // The page whose last bars may be brought forward to the top of page p: the one played before it, unless that is on screen beside it.
+  const sourceOf = (p: number) => {
+    const q = pageBeside(p, -1, count, cut);
+    return q === null || (spread && q >= p - ((p - 1) % 2)) ? null : q;
+  };
+  const sources = [...new Set(needed.map(sourceOf).filter((q): q is number => q !== null))];
+  for (const q of sources) if (!needed.includes(q)) needed.push(q);
+  const hiddenLayers = layersOf(score).filter((l) => !l.visible).map((l) => l.id).join('|');
+  // As text, so the viewer is redrawn when these boxes change and not for every other mark made on those pages.
+  const carryKey = useStore((s) => {
+    const hidden = new Set(hiddenLayers ? hiddenLayers.split('|') : []);
+    return JSON.stringify(sources.map((q) => [q, carriesOn(s.items[pageKey(scoreId, q)], hidden)]));
+  });
+  const carries = useMemo(() => new Map<number, CarriedBox[]>(JSON.parse(carryKey)), [carryKey]);
+  const wantedSources = sources.join();
+  useEffect(() => {
+    for (const q of wantedSources ? wantedSources.split(',') : []) void useStore.getState().loadItems(scoreId, Number(q));
+  }, [scoreId, wantedSources]);
   const { sizes, failed } = usePageSizes(scoreId, needed);
 
   // ---- Moving the page.
@@ -548,19 +582,62 @@ function PagedViewer({ scoreId }: { scoreId: string }) {
     const crop = cropOf(p);
     const cw = size.w * (1 - crop.left - crop.right);
     const ch = size.h * (1 - crop.top - crop.bottom);
-    const scale = Math.min(slot / cw, box.h / ch);
-    return { size, scale, width: cw * scale, height: ch * scale };
+    // Bars brought forward from the page before go above this one, at the size they have on their own page. The page gives up the room.
+    const q = sourceOf(p);
+    const from = q !== null && sizes[q] ? { page: q, size: sizes[q], crop: cropOf(q), boxes: carries.get(q) ?? [] } : null;
+    const ratio = from ? cw / (from.size.w * (1 - from.crop.left - from.crop.right)) : 1;
+    const boxes = from?.boxes ?? [];
+    const gaps = boxes.length * STRIP_GAP;
+    const scale = Math.min(slot / cw, (box.h - gaps) / (ch + boxes.reduce((sum, b) => sum + b.h, 0) * ratio));
+    let top = 0;
+    const strips: Strip[] = boxes.map((b) => {
+      const s = scale * ratio;
+      const width = Math.min(cw * scale, b.w * s);
+      const strip = {
+        page: from!.page,
+        size: from!.size,
+        scale: s,
+        crop: { left: b.x / from!.size.w, top: b.y / from!.size.h, right: 0, bottom: 0 },
+        top,
+        // Where they are on their own page, so the eye finds the end of a line at the end of a line.
+        left: Math.max(0, Math.min(cw * scale - width, (b.x - from!.crop.left * from!.size.w) * s)),
+        width,
+        height: b.h * s,
+      };
+      top += strip.height + STRIP_GAP;
+      return strip;
+    });
+    return { size, scale, width: cw * scale, height: top + ch * scale, strips, pageTop: top, pageHeight: ch * scale };
+  };
+
+  /** A page in its leaf, under any bars brought forward to it. */
+  const leafOf = (p: number, f: NonNullable<ReturnType<typeof fit>>) => {
+    const main = <CroppedPage scoreId={scoreId} page={p} pt={f.size} scale={f.scale} crop={cropOf(p)} pixelScale={pixelScale} />;
+    if (!f.strips.length) return main;
+    return (
+      <>
+        {f.strips.map((s, i) => (
+          <div key={i} className="carried" style={{ top: s.top, left: s.left, width: s.width, height: s.height }}>
+            <CroppedPage scoreId={scoreId} page={s.page} pt={s.size} scale={s.scale} crop={s.crop} pixelScale={pixelScale} />
+          </div>
+        ))}
+        <div className="carried-rule" style={{ top: f.pageTop - STRIP_GAP / 2 }} />
+        <div className="leaf-page" style={{ top: f.pageTop, width: f.width, height: f.pageHeight }}>
+          {main}
+        </div>
+      </>
+    );
   };
 
   /** The pages a position puts on screen, each at the size it is drawn there. */
   const pagesAt = (at: Position): { page: number; size: { w: number; h: number }; scale: number }[] => {
     const p = Math.min(at.page, count);
+    // After the pages themselves: the pages that bars are brought forward from, at the size those bars are shown.
+    const withStrips = (f: NonNullable<ReturnType<typeof fit>>) => f.strips.slice(0, 1).map((s) => ({ page: s.page, size: s.size, scale: s.scale }));
     if (spread) {
       const first = p - ((p - 1) % 2);
-      return [first, first + 1].flatMap((n) => {
-        const fitted = n <= count && fit(n);
-        return fitted ? [{ page: n, size: fitted.size, scale: fitted.scale }] : [];
-      });
+      const fitted = [first, first + 1].flatMap((n) => (n <= count && fit(n)) || []);
+      return [...fitted.map((f, i) => ({ page: first + i, size: f.size, scale: f.scale })), ...fitted.flatMap(withStrips)];
     }
     const current = fit(p);
     if (!current) return [];
@@ -569,7 +646,7 @@ function PagedViewer({ scoreId }: { scoreId: string }) {
     const after = following(p);
     const next = after && sizes[after];
     if (at.half && next) pages.push({ page: after, size: next, scale: current.scale * (current.size.w / next.w) });
-    return pages;
+    return [...pages, ...withStrips(current)];
   };
 
   // Draw the pages a turn would show before it happens, so the turn itself is instant.
@@ -578,7 +655,7 @@ function PagedViewer({ scoreId }: { scoreId: string }) {
     if (!box.w || zoomStep !== 1) return;
     const withdraw: (() => void)[] = [];
     for (const dir of [1, -1] as const) {
-      const to = turned({ page, half }, dir, count, spread, halfTurns, cut);
+      const to = turned({ page, half }, dir, count, spread, halfTurns, cut, carriedFrom(scoreId));
       for (const next of to ? pagesAt(to) : []) {
         const spec: PageSpec = { scoreId, page: next.page, pt: next.size, width: next.size.w * next.scale, pixelScale: dpr };
         withdraw.push(drawAhead(spec, dir === 1));
@@ -591,7 +668,7 @@ function PagedViewer({ scoreId }: { scoreId: string }) {
     }
     return () => withdraw.forEach((stop) => stop());
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scoreId, page, half, count, spread, halfTurns, box.w, box.h, sizes, score.crop, score.pageCrops, cut, zoomStep, dpr]);
+  }, [scoreId, page, half, count, spread, halfTurns, box.w, box.h, sizes, score.crop, score.pageCrops, cut, carries, zoomStep, dpr]);
 
   return (
     <div
@@ -616,7 +693,7 @@ function PagedViewer({ scoreId }: { scoreId: string }) {
               if (!current) return null;
               return (
                 <div className="leaf" style={{ width: current.width, height: current.height }}>
-                  <CroppedPage scoreId={scoreId} page={page} pt={current.size} scale={current.scale} crop={cropOf(page)} pixelScale={pixelScale} />
+                  {leafOf(page, current)}
                   {next && (
                     <div className="leaf-next">
                       <CroppedPage scoreId={scoreId} page={next.page} pt={next.size} scale={next.scale} crop={cropOf(next.page)} pixelScale={pixelScale} />
@@ -630,7 +707,7 @@ function PagedViewer({ scoreId }: { scoreId: string }) {
               const fitted = fit(p);
               return fitted ? (
                 <div key={p} className="leaf" style={{ width: fitted.width, height: fitted.height }}>
-                  <CroppedPage scoreId={scoreId} page={p} pt={fitted.size} scale={fitted.scale} crop={cropOf(p)} pixelScale={pixelScale} />
+                  {leafOf(p, fitted)}
                 </div>
               ) : null;
             })}
