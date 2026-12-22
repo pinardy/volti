@@ -392,6 +392,21 @@ export function stretchShape(s: Recognised, px: number, py: number, x: number, y
   return s.points.map((c, i) => (i % 2 ? s.cy + (c - s.cy) * k : s.cx + (c - s.cx) * k));
 }
 
+/** Move an item by dx, dy points. */
+export function moveItem(item: Item, dx: number, dy: number): Item {
+  if (item.type === 'stroke') return { ...item, points: item.points.map((n, i) => n + (i % 2 ? dy : dx)) };
+  return { ...item, x: item.x + dx, y: item.y + dy };
+}
+
+/** Scale an item by k around the point (ox, oy). */
+export function scaleItem(item: Item, k: number, ox: number, oy: number): Item {
+  const sx = (x: number) => ox + (x - ox) * k;
+  const sy = (y: number) => oy + (y - oy) * k;
+  if (item.type === 'stroke') return { ...item, width: item.width * k, points: item.points.map((n, i) => (i % 2 ? sy(n) : sx(n))) };
+  if (item.type === 'image' || item.type === 'cut' || item.type === 'carry') return { ...item, x: sx(item.x), y: sy(item.y), w: item.w * k, h: item.h * k };
+  return { ...item, x: sx(item.x), y: sy(item.y), size: item.size * k };
+}
+
 /**
  * Turn a marking with its page, clockwise by `deg`, on a page that was `w` × `h`
  * points before turning. Text and stamps move with the page but stay upright.

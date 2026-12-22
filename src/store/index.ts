@@ -1,0 +1,62 @@
+import { create } from 'zustand';
+import * as db from '../db';
+import { rememberSession } from '../session';
+import { importingSlice } from './importing';
+import { interfaceSlice } from './interface';
+import { landmarksSlice } from './landmarks';
+import { layersSlice } from './layers';
+import { librarySlice } from './library';
+import { markingsSlice } from './markings';
+import { PEN_KEYS, penSlice } from './pen';
+import { carriedIn, readingSlice } from './reading';
+import { setlistsSlice } from './setlists';
+import { tabsSlice } from './tabs';
+import { createShared, flushDeletes } from './shared';
+import type { State } from './state';
+
+export { moveItem, scaleItem } from '../geometry';
+export * from '../tools';
+export { titleFromFile } from '../titles';
+export { pageBeside, pageKey, turned } from '../turning';
+export type { ToastAction } from './interface';
+export type { Selection } from './markings';
+export { flushDeletes } from './shared';
+export type { State } from './state';
+
+export const useStore = create<State>((set, get) => {
+  const shared = createShared(set, get);
+  return {
+    ...librarySlice(set, get, shared),
+    ...importingSlice(set, get, shared),
+    ...setlistsSlice(set, get, shared),
+    ...tabsSlice(set, get, shared),
+    ...readingSlice(set, get, shared),
+    ...landmarksSlice(set, get, shared),
+    ...markingsSlice(set, get, shared),
+    ...layersSlice(set, get, shared),
+    ...penSlice(set, get, shared),
+    ...interfaceSlice(set, get, shared),
+  };
+});
+
+/** Tells whether the last bars of a page are carried over to the next, for a score's pages whose markings are loaded (those on screen and next to them). */
+export const carriedFrom = (scoreId: string) => carriedIn(useStore.getState, scoreId);
+
+// Remember the pen between visits.
+useStore.subscribe((state, previous) => {
+  if (state.ready && PEN_KEYS.some((key) => state[key] !== previous[key])) {
+    // Not worth a warning when it fails: it is saved with the next change.
+    db.setValue('pen', Object.fromEntries(PEN_KEYS.map((key) => [key, state[key]]))).catch(() => {});
+  }
+});
+
+// Remember which tabs are open between visits, and where this window is in them.
+useStore.subscribe((state, previous) => {
+  if (!state.ready) return;
+  const { tabs, activeId, positions } = state;
+  const tabsChanged = tabs !== previous.tabs || activeId !== previous.activeId;
+  if (tabsChanged || positions !== previous.positions) rememberSession({ tabs, activeId, pages: Object.fromEntries(tabs.map((id) => [id, positions[id]?.page ?? 1])) }, tabsChanged);
+});
+
+// Leaving the page ends the chance to undo a deletion, so finish any that are waiting.
+window.addEventListener('pagehide', flushDeletes);
