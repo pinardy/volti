@@ -1,5 +1,6 @@
 import { bounds, type Box } from '../../geometry';
 import { loadDoc } from '../../pdf';
+import { SEND_MS, sendBars } from '../../sendBars';
 import { pageBeside, pageKey, useStore } from '../../store';
 import { uid, type ImageItem } from '../../types';
 import type { AnnotationContext, GestureOf, Spot } from './context';
@@ -8,17 +9,23 @@ import { commit, tag } from './page';
 /** A cut wider and taller than this share of the page is the whole page. */
 const WHOLE = { w: 0.75, h: 0.88 };
 
-/** Copy a rectangle of the printed page as a sharp picture. */
-async function snipPage(scoreId: string, page: number, box: Box): Promise<string> {
+/** Draw a rectangle of the printed page, on white. Without a `scale` (pixels to a point) it is drawn sharply enough to paste. */
+export async function drawPart(scoreId: string, page: number, box: Box, scale?: number): Promise<HTMLCanvasElement> {
   const pdfPage = await (await loadDoc(scoreId)).getPage(page);
   const w = box.x1 - box.x0;
   const h = box.y1 - box.y0;
-  const scale = Math.max(1.5, Math.min(4, 1800 / Math.max(w, h)));
+  scale ??= Math.max(1.5, Math.min(4, 1800 / Math.max(w, h)));
   const canvas = document.createElement('canvas');
   canvas.width = Math.ceil(w * scale);
   canvas.height = Math.ceil(h * scale);
   const viewport = pdfPage.getViewport({ scale });
   await pdfPage.render({ canvas, viewport, transform: [1, 0, 0, 1, -box.x0 * scale, -box.y0 * scale] }).promise;
+  return canvas;
+}
+
+/** Copy a rectangle of the printed page as a sharp picture. */
+async function snipPage(scoreId: string, page: number, box: Box): Promise<string> {
+  const canvas = await drawPart(scoreId, page, box);
   const url = canvas.toDataURL('image/png');
   canvas.width = canvas.height = 0;
   return url;
@@ -39,7 +46,7 @@ export const finishBox = (ctx: AnnotationContext, g: GestureOf<'snip'>) => {
   if (box.x1 - box.x0 > 8 && box.y1 - box.y0 > 8) void (g.use === 'cut' ? finishCut(ctx, box) : g.use === 'carry' ? finishCarry(ctx, box) : finishSnip(ctx, box));
 };
 
-const finishSnip = async ({ scoreId, page, itemsRef }: AnnotationContext, box: Box) => {
+const finishSnip = async ({ scoreId, page, pt, itemsRef, svgRef }: AnnotationContext, box: Box) => {
   const s = useStore.getState();
   try {
     const src = await snipPage(scoreId, page, box);
@@ -50,7 +57,10 @@ const finishSnip = async ({ scoreId, page, itemsRef }: AnnotationContext, box: B
       return b.x0 >= box.x0 && b.x1 <= box.x1 && b.y0 >= box.y0 && b.y1 <= box.y1;
     });
     s.setClipboard([image, ...inside], pageKey(scoreId, page));
-    s.showToast('Copied. Go to the page where you want it and tap Paste.');
+    // The same bars can go to someone as a picture, with whatever is marked in the box, wholly inside it or not.
+    const onScreen = (svgRef.current?.getBoundingClientRect().width ?? 0) / pt.w;
+    const send = sendBars({ scoreId, page, pt, box, items: itemsRef.current, onScreen, sheet: drawPart });
+    s.showToast('Copied. Paste the bars on another page, or send them as a picture.', { label: 'Send', run: send }, SEND_MS);
   } catch {
     s.showToast('That part of the page could not be copied.');
   }

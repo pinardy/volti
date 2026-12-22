@@ -117,7 +117,7 @@ const HINTS: Record<Tool, string> = {
   eraser: 'Drag over markings to remove them. Tap a jump link to delete it. A stylus with a side button or an eraser end erases with any tool: hold the button, or turn the stylus over.',
   shape: 'Drag to draw. Lines and hairpins snap level when nearly straight. The pen and highlighter do it too: draw a line, arrow, box or circle, then hold still.',
   select: 'Circle markings to select them, or tap one. Drag to move, pull the round handle to resize, tap a colour to recolour. Save as stamp keeps a drawing for reuse.',
-  snip: 'Drag a box around bars to copy them, markings included. Then paste them on another page.',
+  snip: 'Drag a box around bars to copy them, markings included. Then paste them on another page, or send them as a picture.',
   text: 'Tap the page to type. Return starts a new line, tap anywhere else to finish. Drag text to move it, tap it to edit.',
   note: 'Tap the page to write a note. It folds into a small icon that opens with a tap. Drag a note to move it.',
   stamp: 'Tap the page to place the stamp. Drag a stamp to move it.',
