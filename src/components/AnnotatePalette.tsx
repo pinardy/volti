@@ -1,3 +1,4 @@
+import { useBackCloses } from '../back';
 import { polylineD } from '../geometry';
 import { STAMPS, STAMP_GROUPS, stampFontCss, type StampDef } from '../stamps';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
@@ -430,6 +431,7 @@ function StampTray() {
   const recent = useStore((s) => s.recentStamps);
   const customStamps = useStore((s) => s.customStamps);
   const [all, setAll] = useState(false);
+  useBackCloses(all, () => setAll(false));
   const { setStampKind, deleteCustomStamp } = useStore.getState();
 
   const button = (kind: string, close: boolean) => {
@@ -672,6 +674,7 @@ export function AnnotatePalette() {
   const [pop, setPop] = useState<{ kind: 'sizes' | 'more'; anchor: HTMLElement } | null>(null);
   const toggle = (kind: 'sizes' | 'more', anchor: HTMLElement) => setPop((open) => (open?.kind === kind && open.anchor === anchor ? null : { kind, anchor }));
   const closePop = useRef(() => setPop(null)).current;
+  useBackCloses(pop !== null, closePop);
   useEffect(() => setPop(null), [tool]);
   useIdleExit(pop !== null);
   useTapUndo();

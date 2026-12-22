@@ -1,3 +1,4 @@
+import { useBackCloses } from '../back';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { NOTE_SIZE, pageKey, useStore } from '../store';
 import { DEFAULT_LAYER, layersOf, uid } from '../types';
@@ -57,6 +58,8 @@ function Card({ note }: { note: OpenNote }) {
   };
   const closeRef = useRef(close);
   closeRef.current = close;
+  // Back keeps the words, as a tap outside does.
+  useBackCloses(true, close);
 
   // Below the icon, or above it when there is no room; and clear of the on-screen keyboard.
   useLayoutEffect(() => {
