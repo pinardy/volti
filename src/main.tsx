@@ -1,12 +1,16 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
+import { CrashScreen } from './components/CrashScreen';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import './styles.css';
 import { installTooltips } from './tooltips';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    <ErrorBoundary fallback={<CrashScreen />}>
+      <App />
+    </ErrorBoundary>
   </StrictMode>,
 );
 

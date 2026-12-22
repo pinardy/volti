@@ -1,4 +1,5 @@
 import type { PDFDocument, PDFPage } from 'pdf-lib';
+import { checkItems } from './check';
 import * as db from './db';
 import { rotateItem, rotatePoint } from './geometry';
 import { layersOf, layerOf, uid, type Bookmark, type Crop, type Item, type JumpLink, type Layer, type Score } from './types';
@@ -33,6 +34,9 @@ interface Built {
   layers: Layer[];
 }
 
+/** A marking that is damaged, or of a kind only a newer version knows, cannot be turned: it goes along with its page as it is. */
+const turned = (item: Item, deg: number, page: { w: number; h: number }): Item => (deg && checkItems([item]).items.length ? rotateItem(item, deg, page.w, page.h) : item);
+
 async function build(pages: PlanPage[], scoreId: string, scores: Record<string, Score>, sources: Map<string, PDFDocument>): Promise<Built> {
   const { PDFDocument, degrees } = await import('pdf-lib');
   const out = await PDFDocument.create();
@@ -65,12 +69,15 @@ async function build(pages: PlanPage[], scoreId: string, scores: Record<string, 
     if (!itemsBySrc.has(entry.src)) {
       itemsBySrc.set(entry.src, new Map((await db.getAllItems(entry.src)).map((r) => [r.page, r.items])));
     }
-    const items = (itemsBySrc.get(entry.src)!.get(entry.page) ?? []).map((i) => ({ ...rotateItem(i, entry.rotate, upright.w, upright.h), id: uid() }));
+    const items = (itemsBySrc.get(entry.src)!.get(entry.page) ?? []).map((i) => ({ ...turned(i, entry.rotate, upright), id: uid() }));
     if (items.length) records.push({ page: n, items });
     if (entry.src === scoreId) {
-      if (!newPagesOf.has(entry.page)) newPagesOf.set(entry.page, n);
-      turnOf.set(entry.page, entry.rotate);
-      uprightOf.set(entry.page, upright);
+      // Of a page that was duplicated, bookmarks and the like stay with the first copy, and turn as that one does.
+      if (!newPagesOf.has(entry.page)) {
+        newPagesOf.set(entry.page, n);
+        turnOf.set(entry.page, entry.rotate);
+        uprightOf.set(entry.page, upright);
+      }
     } else {
       // Pages brought in from another score keep that score's layers.
       const theirs = layersOf(scores[entry.src]);
@@ -136,6 +143,7 @@ export async function applyPageEdits(score: Score, plan: PlanPage[], scores: Rec
     rev: (score.rev ?? 0) + 1,
   };
 
+  const entries = [{ score: next, file: kept.bytes.slice().buffer, records: kept.records }];
   let newScore: Score | null = null;
   if (moved.length) {
     const split = await build(moved, score.id, scores, sources);
@@ -151,13 +159,14 @@ export async function applyPageEdits(score: Score, plan: PlanPage[], scores: Rec
       layers: score.layers,
       ...remap(score, split),
     };
-    await db.putFile(newScore.id, split.bytes.slice().buffer);
-    await db.putScore(newScore);
-    await db.replaceAllItems(newScore.id, split.records);
+    entries.push({ score: newScore, file: split.bytes.slice().buffer, records: split.records });
   }
 
-  await db.putFile(score.id, kept.bytes.slice().buffer);
-  await db.replaceAllItems(score.id, kept.records);
-  await db.putScore(next);
+  try {
+    await db.replaceScores(entries);
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'QuotaExceededError') throw new Error('No storage left to save the pages, so nothing was changed. Delete some scores and try again.');
+    throw error;
+  }
   return { pageCount: keep.length, newScore };
 }

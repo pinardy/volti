@@ -226,7 +226,8 @@ function Toast() {
   useEffect(() => {
     if (!toast) return;
     // A toast that offers an action stays long enough to be read and reached.
-    const timer = setTimeout(() => setExpired(toast.at), toast.action ? 7000 : 2600);
+    // So does a long one, such as what was left out of an import.
+    const timer = setTimeout(() => setExpired(toast.at), toast.action ? 7000 : Math.min(12_000, Math.max(2600, toast.text.length * 60)));
     return () => clearTimeout(timer);
   }, [toast]);
   const showing = toast && toast.at > expired ? toast : null;
@@ -322,10 +323,12 @@ export default function App() {
   const rev = useStore((s) => (s.activeId ? (s.scores[s.activeId]?.rev ?? 0) : 0));
   const stageRef = useRef<HTMLElement>(null);
   const coverRef = useRef<HTMLDivElement>(null);
+  const [unreadable, setUnreadable] = useState<{ error: unknown } | null>(null);
   useSeamlessSwitch(stageRef, coverRef);
 
   useEffect(() => {
-    void useStore.getState().init().then(receiveFiles);
+    // A library that cannot be read is thrown while drawing, where the screen for that can take over from an empty one.
+    void useStore.getState().init().then(receiveFiles, (error: unknown) => setUnreadable({ error }));
   }, []);
 
   // Keyboard and Bluetooth page-turn pedals (which send arrow or page keys).
@@ -468,6 +471,7 @@ export default function App() {
     };
   }, []);
 
+  if (unreadable) throw unreadable.error;
   if (!ready) return <div className="app" />;
   // Bars that come and go float over the page, so showing or hiding them never moves the music.
   // Bars that are always up take room of their own instead, so they never cover it.

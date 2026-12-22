@@ -124,6 +124,7 @@ export function LayersPanel() {
                 try {
                   const r = await importMarkings(score, file);
                   let text = `Added ${r.markings} ${r.markings === 1 ? 'marking' : 'markings'} on ${r.layers.length === 1 ? 'a new layer' : `${r.layers.length} new layers`}.`;
+                  text += r.notes;
                   if (r.otherEdition) text += ' They were made on a different copy of this PDF, so check they line up.';
                   showToast(text);
                 } catch (error) {

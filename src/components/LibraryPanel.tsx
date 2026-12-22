@@ -661,7 +661,7 @@ function BackupRow() {
       if (r.setlists) parts.push(`${r.setlists} ${r.setlists === 1 ? 'setlist' : 'setlists'}`);
       let text = parts.length ? `Restored: ${parts.join(', ')}.` : 'Nothing new in this backup.';
       if (r.skipped) text += ` ${r.skipped} already here ${r.skipped === 1 ? 'was' : 'were'} kept as ${r.skipped === 1 ? 'it was' : 'they were'}.`;
-      showToast(text);
+      showToast(text + r.notes);
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'The backup could not be read.');
     } finally {
