@@ -2,6 +2,7 @@ import { memo, useEffect, useMemo, useRef, useState, type PointerEvent as ReactP
 import { typed } from '../forms';
 import { gestures } from '../gestures';
 import { bounds, eraseFromStroke, hits, textWidth, recogniseShape, stretchShape, type Recognised, inkOutline, itemsInLasso, pathD, polygonD, polylineD, shapePoints, unionBounds, type Box } from '../geometry';
+import { rebase } from '../merge';
 import { loadDoc } from '../pdf';
 import { nextLabel, placeName } from '../places';
 import { carriesOn } from '../carry';
@@ -20,7 +21,7 @@ type Gesture =
   /** still: where the pointer last came to rest, on screen. snap: held still at the end of a shape, which made it a clean one; x and y are where the pen was then. */
   | { kind: 'draw'; pointerId: number; points: number[]; pressure: number[] | null; width: number; still: { x: number; y: number }; snap: { shape: Recognised; x: number; y: number } | null }
   /** byButton: started by holding the stylus side button, so letting go of it goes back to drawing. */
-  | { kind: 'erase'; pointerId: number; part: boolean; working: Item[]; changed: boolean; byButton: boolean }
+  | { kind: 'erase'; pointerId: number; part: boolean; from: Item[]; working: Item[]; changed: boolean; byButton: boolean }
   | { kind: 'shape'; pointerId: number; x0: number; y0: number; points: number[] }
   | { kind: 'lasso'; pointerId: number; points: number[] }
   /** What the box is for: copying the bars, greying them out, or carrying them over to the next page. */
@@ -171,13 +172,17 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
   const dropRef = useRef<() => void>(() => {});
   useEffect(() => gestures.onCancelDrawing(() => dropRef.current()), []);
 
-  /** Save the page from an edited list of the visible markings, keeping hidden ones as they are. */
-  const commit = (visible: Item[]) => {
+  /**
+   * Save the page from an edited list of the visible markings, keeping hidden ones as they are. `from` is the list
+   * as it was when the edit began: markings may have come in since, from storage or from another window.
+   */
+  const commit = (edited: Item[], from = itemsRef.current) => {
+    const visible = rebase(itemsRef.current, from, edited);
     const shownIds = new Set(itemsRef.current.map((i) => i.id));
     const kept = allRef.current.filter((i) => !shownIds.has(i.id));
     // Back to saved sizes: the marking size is applied only when drawing.
     const all = [...kept, ...scaleMarks(visible, 1 / markScale)];
-    useStore.getState().commitItems(scoreId, page, all);
+    useStore.getState().commitItems(scoreId, page, all, allRef.current);
     // Keep the refs current before the next render: the side button can switch tools within one stroke.
     itemsRef.current = visible;
     allRef.current = all;
@@ -256,7 +261,7 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
   useEffect(() => () => cancelAnimationFrame(liveFrame.current), []);
 
   const startErase = (e: { pointerId: number; clientX: number; clientY: number }, byButton: boolean): Gesture => {
-    const g: Gesture = { kind: 'erase', pointerId: e.pointerId, part: useStore.getState().eraserMode === 'part', working: itemsRef.current, changed: false, byButton };
+    const g: Gesture = { kind: 'erase', pointerId: e.pointerId, part: useStore.getState().eraserMode === 'part', from: itemsRef.current, working: itemsRef.current, changed: false, byButton };
     eraseAt(g, e);
     return g;
   };
@@ -582,7 +587,7 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
       }
       if (g.kind === 'erase' && g.byButton && !held) {
         const tool = useStore.getState().tool;
-        if (g.changed) commit(g.working);
+        if (g.changed) commit(g.working, g.from);
         setWorking(null);
         setReach(null);
         gesture.current = tool === 'pen' || tool === 'highlighter' ? startDraw(tool, e) : startErase(e, false);
@@ -739,7 +744,7 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
       if (note) openNote(p, note.id);
       else finishDraw(g);
     } else if (g.kind === 'erase') {
-      if (g.changed) commit(g.working);
+      if (g.changed) commit(g.working, g.from);
     } else if (g.kind === 'shape') {
       if (g.points.length >= 4 && Math.hypot(g.points[2] - g.points[0], g.points[3] - g.points[1]) + Math.abs(g.points[g.points.length - 1] - g.points[1]) > 2) {
         const stroke: StrokeItem = tag({ id: uid(), type: 'stroke', tool: 'pen', color: s.inkColor, width: PEN_WIDTHS[s.sizes.shape], points: g.points.map(round), straight: true, ...(s.opacities.shape < 1 ? { opacity: s.opacities.shape } : {}) });

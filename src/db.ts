@@ -28,11 +28,52 @@ function db() {
       database.createObjectStore('setlists', { keyPath: 'id' });
       database.createObjectStore('kv');
     },
+    terminated: reconnect,
+  }).catch((error: unknown) => {
+    dbPromise = null;
+    throw error;
   });
   return dbPromise;
 }
 
+/** Open the database afresh the next time it is needed. Tablets sometimes drop the connection while the app is in the background, and it stays broken. */
+export function reconnect() {
+  const old = dbPromise;
+  dbPromise = null;
+  void old?.then((database) => database.close()).catch(() => {});
+}
+
+/**
+ * Read one record, change it and write it back in one transaction, so that windows saving at the same moment
+ * cannot undo each other's work. An `edit` that gives undefined removes the record. Gives back what is stored now.
+ */
+export async function update(store: 'scores' | 'setlists' | 'kv', key: string, edit: (stored: unknown) => unknown): Promise<unknown> {
+  const tx = (await db()).transaction(store, 'readwrite');
+  // A failure is reported by the lines below. This keeps the browser from reporting it a second time.
+  tx.done.catch(() => {});
+  const stored: unknown = (await tx.store.openCursor(key))?.value;
+  const next = edit(stored);
+  if (next === undefined) await tx.store.delete(key);
+  else if (next !== stored) await tx.store.put(next as never, store === 'kv' ? key : undefined);
+  await tx.done;
+  return next;
+}
+
+/** The same for the markings on a page. Null when the score has been deleted: its markings are not brought back. */
+export async function updateItems(scoreId: string, page: number, edit: (stored: Item[]) => Item[]): Promise<Item[] | null> {
+  const tx = (await db()).transaction(['annotations', 'scores'], 'readwrite');
+  tx.done.catch(() => {});
+  if ((await tx.objectStore('scores').getKey(scoreId)) === undefined) return null;
+  const annotations = tx.objectStore('annotations');
+  const stored = (await annotations.openCursor([scoreId, page]))?.value.items ?? [];
+  const items = edit(stored);
+  if (items !== stored) await (items.length ? annotations.put({ scoreId, page, items }) : annotations.delete([scoreId, page]));
+  await tx.done;
+  return items;
+}
+
 export const getScores = async () => (await db()).getAll('scores');
+export const getScore = async (id: string) => (await db()).get('scores', id);
 export const putScore = async (score: Score) => {
   await (await db()).put('scores', score);
 };
@@ -66,11 +107,9 @@ export async function getAllItems(scoreId: string) {
 }
 
 export const getSetlists = async () => (await db()).getAll('setlists');
+export const getSetlist = async (id: string) => (await db()).get('setlists', id);
 export const putSetlist = async (setlist: Setlist) => {
   await (await db()).put('setlists', setlist);
-};
-export const deleteSetlist = async (id: string) => {
-  await (await db()).delete('setlists', id);
 };
 
 export const getValue = async <T,>(key: string) => (await (await db()).get('kv', key)) as T | undefined;
