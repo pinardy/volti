@@ -12,5 +12,6 @@ export default defineConfig({
   timeout: 45_000,
   reporter: process.env.CI ? [['github'], ['list']] : 'list',
   use: { baseURL: `http://localhost:${port}/`, viewport: { width: 820, height: 1180 }, hasTouch: true, serviceWorkers: 'block', acceptDownloads: true, trace: 'off' },
-  webServer: { command: `npx vite preview --port ${port} --strictPort`, port, reuseExistingServer: false },
+  // Waits for the server to be gone at the end: Vite refuses to start a second one, so another run straight after would fail.
+  webServer: { command: `node node_modules/vite/bin/vite.js preview --port ${port} --strictPort`, port, reuseExistingServer: false, gracefulShutdown: { signal: 'SIGTERM', timeout: 5000 } },
 });
