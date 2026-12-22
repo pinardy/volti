@@ -90,3 +90,36 @@ export async function replaceAllItems(scoreId: string, records: { page: number; 
   await Promise.all(records.filter((r) => r.items.length).map((r) => tx.store.put({ scoreId, page: r.page, items: r.items })));
   await tx.done;
 }
+
+/**
+ * Save whole scores, each with all of its markings and (when given) its PDF, in place of what was stored under the same id.
+ * All or nothing: when any of it fails (a crash, no storage left), everything stays as it was, so markings
+ * never end up on the pages of another version of the score.
+ */
+export async function replaceScores(entries: { score: Score; file?: ArrayBuffer; records: { page: number; items: Item[] }[] }[]) {
+  const database = await db();
+  const tx = database.transaction(['scores', 'files', 'annotations'], 'readwrite');
+  const work: Promise<unknown>[] = [tx.done];
+  try {
+    // Asked for all in one go, as a transaction closes by itself once it is left waiting.
+    for (const { score, file, records } of entries) {
+      const annotations = tx.objectStore('annotations');
+      if (file) work.push(tx.objectStore('files').put(file, score.id));
+      work.push(tx.objectStore('scores').put(score));
+      // Every page of this score: the keys from [id] up to anything that starts with it.
+      work.push(annotations.delete(IDBKeyRange.bound([score.id], [score.id, []])));
+      for (const { page, items } of records) if (items.length) work.push(annotations.put({ scoreId: score.id, page, items }));
+    }
+  } catch (error) {
+    tx.abort();
+    await Promise.allSettled(work);
+    throw error;
+  }
+  try {
+    await Promise.all(work);
+  } catch (error) {
+    // Storage can run out while the whole is being written: the transaction then carries the reason.
+    await Promise.allSettled(work);
+    throw tx.error ?? error;
+  }
+}

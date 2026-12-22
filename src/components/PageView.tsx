@@ -3,6 +3,7 @@ import { drawPage, keepPage, takePage, type PageSpec } from '../pageCache';
 import { holdPage, isRenderCancelled } from '../pdf';
 import { useStore } from '../store';
 import { AnnotationLayer } from './AnnotationLayer';
+import { MarkingsGuard } from './MarkingsGuard';
 
 interface Props {
   scoreId: string;
@@ -76,7 +77,9 @@ export const PageView = memo(function PageView({ scoreId, page, pt, width, pixel
     <div className="sheet" data-page={page} data-state={state} ref={sheetRef}>
       <div className="sheet-canvas" ref={holderRef} />
       {state === 'error' && <p className="sheet-error">Page {page} could not be drawn. The PDF may be damaged.</p>}
-      <AnnotationLayer scoreId={scoreId} page={page} pt={pt} cssScale={width / pt.w} />
+      <MarkingsGuard scoreId={scoreId} page={page} pt={pt}>
+        <AnnotationLayer scoreId={scoreId} page={page} pt={pt} cssScale={width / pt.w} />
+      </MarkingsGuard>
       {bookmarked && <span className="ribbon" aria-label="Bookmarked page" />}
     </div>
   );
