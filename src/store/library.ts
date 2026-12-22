@@ -46,6 +46,7 @@ export const librarySlice: Slice<LibrarySlice> = (set, get, { keeper, saveScore,
   backupSnoozedUntil: 0,
 
   async init() {
+    await keeper.recover();
     const [scoreList, setlists, session, settings, customStamps, lastBackupAt, backupSnoozedUntil, gestureHintSeen] = await Promise.all([
       db.getScores(),
       db.getSetlists(),

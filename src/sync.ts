@@ -2,6 +2,7 @@ import * as db from './db';
 import { applyChanges, rebase, reuse, type Change } from './merge';
 import { createSaver } from './saving';
 import type { CustomStamp, Item, Score, Setlist } from './types';
+import { createNotebook, findUnsaved, forget as forgetUnsaved } from './unsaved';
 
 /**
  * Keeps what is on screen, what is stored, and what other windows show in step.
@@ -200,10 +201,42 @@ export function createKeeper(host: KeeperHost) {
       else if (isShown(key) && stale) void refresh(key);
       else if (isShown(key)) show(key, stored);
       if (changes.some((c) => !c.quiet)) post({ key });
+      if (!notebook.isEmpty()) writeDown();
     },
     trouble: (error) => host.warn(isFull(error) ? FULL : NOT_SAVED),
     recovered: () => host.say(SAVED),
   });
+
+  const notebook = createNotebook();
+  /** Deleting is left out: what is still there after all does no harm, but what is deleted twice might have been brought back in between. */
+  const writeDown = () => notebook.write(saver.unsaved().filter(([, changes]) => !changes.some((c) => c.after === null)));
+  // Closing, or put away: a tablet may end the app after that without another word.
+  const onLeave = () => (document.visibilityState === 'hidden' || !notebook.isEmpty()) && writeDown();
+  if (typeof document !== 'undefined') {
+    window.addEventListener('pagehide', writeDown);
+    document.addEventListener('visibilitychange', onLeave);
+  }
+
+  /** Put what earlier windows could not store where it belongs. It may have been stored after all, and changed since: then it stays as it is. */
+  const recover = async () => {
+    for (const { at, key, changes } of findUnsaved()) {
+      try {
+        if (isPage(key)) {
+          const { scoreId, page } = pageOf(key);
+          await db.updateItems(scoreId, page, (stored) => changes.reduce((now, c) => rebase(now, c.before as Item[], c.after as Item[], true), stored));
+        } else if (key.startsWith('value:')) await db.update('kv', nameOf(key), (stored) => applyChanges(stored ?? changes[0].before, changes));
+        // A setlist that was made then, and is there, is not made again.
+        else if (key.startsWith('setlist:')) await db.update('setlists', nameOf(key), (stored) => applyChanges(stored, stored ? changes.filter((c) => c.before !== null) : changes) ?? undefined);
+        else await db.update('scores', nameOf(key), (stored) => applyChanges(stored, changes) ?? undefined);
+        post({ key });
+      } catch {
+        // Still no room. It joins what is waiting, so the person hears of it, and is written down again.
+        for (const change of changes) saver.save(key, change);
+        writeDown();
+      }
+      forgetUnsaved(at);
+    }
+  };
 
   const forget = (scoreId: string) => saver.drop((key) => key === `score:${scoreId}` || (isPage(key) && pageOf(key).scoreId === scoreId));
 
@@ -246,6 +279,8 @@ export function createKeeper(host: KeeperHost) {
   };
 
   return {
+    /** Before anything is read: what was not stored the last time. */
+    recover,
     /** The library has been read and is on screen. */
     start() {
       started = true;
@@ -283,7 +318,10 @@ export function createKeeper(host: KeeperHost) {
     tell: (key?: Key) => post(key ? { key } : { all: true }),
     close() {
       channel?.close();
-      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisible);
+      if (typeof document === 'undefined') return;
+      document.removeEventListener('visibilitychange', onVisible);
+      document.removeEventListener('visibilitychange', onLeave);
+      window.removeEventListener('pagehide', writeDown);
     },
   };
 }

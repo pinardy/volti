@@ -10,6 +10,12 @@ async function openLibrary(page: Page) {
   await page.getByRole('button', { name: 'Library', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Close library' })).toBeVisible();
 }
+/** Gone altogether, as the card in it is also on the start screen. */
+async function closeLibrary(page: Page) {
+  const close = page.getByRole('button', { name: 'Close library' });
+  await close.click();
+  await expect(close).toHaveCount(0);
+}
 const openBackup = (page: Page) => page.getByRole('tab', { name: /Backup/ }).click();
 /** To the start screen, with the recent scores. */
 async function closeScore(page: Page) {
@@ -83,13 +89,13 @@ test.describe('on an iPad', () => {
     await openLibrary(page);
     await expect(card(page)).toContainText('Safari may clear your scores if you do not open Volti for about a week');
     await expect(card(page).locator('li')).toHaveText([/^Back up first\. .*starts empty.*do not appear there/, /Share.*Add to Home Screen/, /restore the backup there/]);
-    await page.getByRole('button', { name: 'Close library' }).click();
+    await closeLibrary(page);
     await closeScore(page);
     await card(page).getByRole('button', { name: 'Go to Backup' }).click();
     await expect(page.getByRole('button', { name: 'Back up library' })).toBeVisible();
     await expect(kept(page)).toContainText('Safari may clear this library');
     await expect(kept(page)).toContainText('starts with an empty library of its own');
-    await page.getByRole('button', { name: 'Close library' }).click();
+    await closeLibrary(page);
 
     await card(page).getByRole('button', { name: 'Do not show again' }).click();
     await expect(card(page)).toHaveCount(0);
