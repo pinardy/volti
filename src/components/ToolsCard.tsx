@@ -296,7 +296,7 @@ function Tuner({ a4, setA4, open }: { a4: number; setA4(hz: number): void; open:
     let stream: MediaStream | undefined;
     let timer = 0;
     const ctx = new AudioCtx();
-    (async () => {
+    void (async () => {
       try {
         stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
       } catch {

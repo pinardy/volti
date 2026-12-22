@@ -33,9 +33,13 @@ function db() {
 }
 
 export const getScores = async () => (await db()).getAll('scores');
-export const putScore = async (score: Score) => void (await (await db()).put('scores', score));
+export const putScore = async (score: Score) => {
+  await (await db()).put('scores', score);
+};
 export const getFile = async (id: string) => (await db()).get('files', id);
-export const putFile = async (id: string, data: ArrayBuffer) => void (await (await db()).put('files', data, id));
+export const putFile = async (id: string, data: ArrayBuffer) => {
+  await (await db()).put('files', data, id);
+};
 
 export async function deleteScore(id: string) {
   const database = await db();
@@ -62,12 +66,20 @@ export async function getAllItems(scoreId: string) {
 }
 
 export const getSetlists = async () => (await db()).getAll('setlists');
-export const putSetlist = async (setlist: Setlist) => void (await (await db()).put('setlists', setlist));
-export const deleteSetlist = async (id: string) => void (await (await db()).delete('setlists', id));
+export const putSetlist = async (setlist: Setlist) => {
+  await (await db()).put('setlists', setlist);
+};
+export const deleteSetlist = async (id: string) => {
+  await (await db()).delete('setlists', id);
+};
 
 export const getValue = async <T,>(key: string) => (await (await db()).get('kv', key)) as T | undefined;
-export const setValue = async (key: string, value: unknown) => void (await (await db()).put('kv', value, key));
-export const deleteValue = async (key: string) => void (await (await db()).delete('kv', key));
+export const setValue = async (key: string, value: unknown) => {
+  await (await db()).put('kv', value, key);
+};
+export const deleteValue = async (key: string) => {
+  await (await db()).delete('kv', key);
+};
 
 /** Replace every page of markings for a score (after its pages were edited). */
 export async function replaceAllItems(scoreId: string, records: { page: number; items: Item[] }[]) {

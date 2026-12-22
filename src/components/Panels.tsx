@@ -390,7 +390,7 @@ export function CropPanel() {
   const save = (next: Crop | null) => {
     if (scope === 'all') updateScore(score.id, { crop: next });
     else {
-      const pageCrops = { ...(score.pageCrops ?? {}) };
+      const pageCrops = { ...score.pageCrops };
       if (next) pageCrops[page] = next;
       else delete pageCrops[page];
       updateScore(score.id, { pageCrops });

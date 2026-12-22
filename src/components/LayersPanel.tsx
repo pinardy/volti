@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { typed } from '../forms';
 import { pickFile } from '../files';
 import { importMarkings, shareMarkings } from '../markings';
 import { usePresence } from '../presence';
@@ -49,7 +50,7 @@ export function LayersPanel() {
                     className="inline-form row-rename"
                     onSubmit={(e) => {
                       e.preventDefault();
-                      renameLayer(score.id, layer.id, String(new FormData(e.currentTarget).get('name') ?? ''));
+                      renameLayer(score.id, layer.id, typed(e.currentTarget, 'name'));
                       setRenaming(null);
                     }}
                   >

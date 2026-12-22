@@ -1,4 +1,5 @@
 import { memo, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { typed } from '../forms';
 import { gestures } from '../gestures';
 import { bounds, eraseFromStroke, hits, textWidth, recogniseShape, stretchShape, type Recognised, inkOutline, itemsInLasso, pathD, polygonD, polylineD, shapePoints, unionBounds, type Box } from '../geometry';
 import { loadDoc } from '../pdf';
@@ -157,7 +158,8 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
   const [placing, setPlacing] = useState<Place | null>(null);
   const placeInput = useRef<HTMLInputElement>(null);
   const [naming, setNaming] = useState(false);
-  useEffect(() => setNaming(false), [selection?.ids.join()]);
+  const selectedIds = selection?.ids.join();
+  useEffect(() => setNaming(false), [selectedIds]);
 
   // Load the page's markings, and load them again after a restore, import or layer delete clears them.
   const loaded = useStore((s) => key in s.items);
@@ -943,7 +945,7 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
           onPointerUp={stopPress}
           onSubmit={(e) => {
             e.preventDefault();
-            const name = String(new FormData(e.currentTarget).get('name') ?? '');
+            const name = typed(e.currentTarget, 'name');
             const chosen = items.filter((i) => selection?.ids.includes(i.id));
             const b = unionBounds(chosen)!;
             const cx = (b.x0 + b.x1) / 2;
