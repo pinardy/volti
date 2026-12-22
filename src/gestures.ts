@@ -3,7 +3,7 @@
  * annotation layer (drawing), so a two-finger pinch can cancel a stroke and a
  * resting palm is ignored while a stylus is in use.
  *
- * Who may change the ink is decided in AnnotationLayer: with the "stylus only"
+ * Who may change the ink is decided in components/annotation/pointer.ts: with the "stylus only"
  * setting on (the default), touch input never adds, moves or erases a marking.
  */
 const listeners = new Set<() => void>();

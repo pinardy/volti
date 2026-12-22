@@ -1,0 +1,87 @@
+import { bounds, type Box } from '../../geometry';
+import { loadDoc } from '../../pdf';
+import { pageBeside, pageKey, useStore } from '../../store';
+import { uid, type ImageItem } from '../../types';
+import type { AnnotationContext, GestureOf, Spot } from './context';
+import { commit, tag } from './page';
+
+/** A cut wider and taller than this share of the page is the whole page. */
+const WHOLE = { w: 0.75, h: 0.88 };
+
+/** Copy a rectangle of the printed page as a sharp picture. */
+async function snipPage(scoreId: string, page: number, box: Box): Promise<string> {
+  const pdfPage = await (await loadDoc(scoreId)).getPage(page);
+  const w = box.x1 - box.x0;
+  const h = box.y1 - box.y0;
+  const scale = Math.max(1.5, Math.min(4, 1800 / Math.max(w, h)));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.ceil(w * scale);
+  canvas.height = Math.ceil(h * scale);
+  const viewport = pdfPage.getViewport({ scale });
+  await pdfPage.render({ canvas, viewport, transform: [1, 0, 0, 1, -box.x0 * scale, -box.y0 * scale] }).promise;
+  const url = canvas.toDataURL('image/png');
+  canvas.width = canvas.height = 0;
+  return url;
+}
+
+export const startBox = (use: GestureOf<'snip'>['use'], p: Spot, pointerId: number): GestureOf<'snip'> => ({ kind: 'snip', use, pointerId, x0: p.x, y0: p.y, x1: p.x, y1: p.y });
+
+export const moveBox = ({ setOverlay }: AnnotationContext, g: GestureOf<'snip'>, p: Spot) => {
+  g.x1 = p.x;
+  g.y1 = p.y;
+  const x = Math.min(g.x0, g.x1);
+  const y = Math.min(g.y0, g.y1);
+  setOverlay({ kind: 'snip', d: `M${x} ${y}h${Math.abs(g.x1 - g.x0)}v${Math.abs(g.y1 - g.y0)}h${-Math.abs(g.x1 - g.x0)}Z` });
+};
+
+export const finishBox = (ctx: AnnotationContext, g: GestureOf<'snip'>) => {
+  const box = { x0: Math.min(g.x0, g.x1), y0: Math.min(g.y0, g.y1), x1: Math.max(g.x0, g.x1), y1: Math.max(g.y0, g.y1) };
+  if (box.x1 - box.x0 > 8 && box.y1 - box.y0 > 8) void (g.use === 'cut' ? finishCut(ctx, box) : g.use === 'carry' ? finishCarry(ctx, box) : finishSnip(ctx, box));
+};
+
+const finishSnip = async ({ scoreId, page, itemsRef }: AnnotationContext, box: Box) => {
+  const s = useStore.getState();
+  try {
+    const src = await snipPage(scoreId, page, box);
+    const image: ImageItem = { id: uid(), type: 'image', x: box.x0, y: box.y0, w: box.x1 - box.x0, h: box.y1 - box.y0, src };
+    // Markings that sit inside the snipped area come along with it.
+    const inside = itemsRef.current.filter((item) => {
+      const b = bounds(item);
+      return b.x0 >= box.x0 && b.x1 <= box.x1 && b.y0 >= box.y0 && b.y1 <= box.y1;
+    });
+    s.setClipboard([image, ...inside], pageKey(scoreId, page));
+    s.showToast('Copied. Go to the page where you want it and tap Paste.');
+  } catch {
+    s.showToast('That part of the page could not be copied.');
+  }
+};
+
+/** Grey out a passage. A box over nearly the whole page cuts the page, so turning skips it. */
+const finishCut = (ctx: AnnotationContext, drawn: Box) => {
+  const { scoreId, page, pt, itemsRef } = ctx;
+  const x0 = Math.max(0, drawn.x0);
+  const y0 = Math.max(0, drawn.y0);
+  const w = Math.min(pt.w, drawn.x1) - x0;
+  const h = Math.min(pt.h, drawn.y1) - y0;
+  if (w <= 0 || h <= 0) return;
+  if (w > pt.w * WHOLE.w && h > pt.h * WHOLE.h) return useStore.getState().setPageCut(scoreId, page, true);
+  commit(ctx, [...itemsRef.current, tag(ctx, { id: uid(), type: 'cut' as const, x: x0, y: y0, w, h })]);
+};
+
+/** Bring the boxed bars forward: they also show at the top of the next page, so the page can be turned before them. */
+const finishCarry = (ctx: AnnotationContext, drawn: Box) => {
+  const { scoreId, page, pt, itemsRef } = ctx;
+  const s = useStore.getState();
+  const score = s.scores[scoreId];
+  const x = Math.max(0, drawn.x0);
+  const y = Math.max(0, drawn.y0);
+  const w = Math.min(pt.w, drawn.x1) - x;
+  const h = Math.min(pt.h, drawn.y1) - y;
+  if (!score || w <= 0 || h <= 0) return;
+  const next = pageBeside(page, 1, score.pageCount, score.cutPages);
+  if (next === null) return s.showToast('There is no page after this one to bring these bars to.');
+  commit(ctx, [...itemsRef.current, tag(ctx, { id: uid(), type: 'carry' as const, x, y, w, h })]);
+  if (s.settings.layout === 'scroll') s.showToast('Saved. Bars brought forward show in the Turn pages layout, where there are pages to turn.');
+  else if (s.spread && next === page + 1 && page % 2 === 1) s.showToast(`Saved. Page ${next} is beside this one now. With one page on screen, these bars show at the top of it.`);
+  else s.showToast(`These bars now also show at the top of page ${next}. Turn before you reach them.`);
+};
