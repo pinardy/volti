@@ -10,15 +10,43 @@ export type PdfPage = pdfjs.PDFPageProxy;
 
 const assets = new URL('pdfjs/', document.baseURI).href;
 
-function open(data: Uint8Array) {
-  return pdfjs.getDocument({
+function open(data: Uint8Array, password?: PasswordPrompt) {
+  const task = pdfjs.getDocument({
     data,
     cMapUrl: assets + 'cmaps/',
     cMapPacked: true,
     standardFontDataUrl: assets + 'standard_fonts/',
     wasmUrl: assets + 'wasm/',
     iccUrl: assets + 'iccs/',
-  }).promise;
+  });
+  if (password) task.onPassword = password;
+  return task.promise;
+}
+
+/** Open a PDF that is not in the library, such as a copy about to be printed. Destroy its loadingTask when done. */
+export const openPdf = (data: Uint8Array) => open(data);
+
+type PasswordPrompt = (submit: (password: string | Error) => void, reason: number) => void;
+
+/** The file is protected, and no password was given for it. */
+export class PasswordDeclined extends Error {}
+
+/**
+ * The bytes of a protected PDF, written out again without its password. PDF.js keeps the protection
+ * when it writes one document, but not when it puts two together, so a blank page goes along and is
+ * taken off again.
+ */
+async function unlocked(doc: PdfDoc, title: string, author: string): Promise<ArrayBuffer> {
+  const { PDFDocument } = await import('pdf-lib');
+  const blank = await PDFDocument.create();
+  blank.addPage([10, 10]);
+  const both = await doc.extractPages([{ document: null }, { document: await blank.save() }]);
+  if (!both) throw new Error('The PDF could not be unlocked.');
+  const copy = await PDFDocument.load(both, { updateMetadata: false });
+  copy.removePage(copy.getPageCount() - 1);
+  if (title) copy.setTitle(title);
+  if (author) copy.setAuthor(author);
+  return (await copy.save()).slice().buffer;
 }
 
 const docs = new Map<string, Promise<PdfDoc>>();
@@ -105,9 +133,22 @@ export function holdPage(scoreId: string, pageNumber: number): () => void {
   };
 }
 
-/** Page count and the PDF's own title and author, for a file that is about to be imported; throws if it is not a readable PDF. */
-export async function inspectPdf(buffer: ArrayBuffer): Promise<{ pages: number; title: string; author: string }> {
-  const doc = await open(new Uint8Array(buffer.slice(0)));
+/**
+ * Page count and the PDF's own title and author, for a file that is about to be imported, with the bytes
+ * to keep: the file as it came, or an unlocked copy if it needed a password. Throws if it is not a readable PDF.
+ */
+export async function inspectPdf(original: ArrayBuffer, askPassword: (wrong: boolean) => Promise<string | null>): Promise<{ pages: number; title: string; author: string; buffer: ArrayBuffer }> {
+  let asked = false;
+  let declined = false;
+  const doc = await open(new Uint8Array(original.slice(0)), (submit, reason) => {
+    asked = true;
+    void askPassword(reason === pdfjs.PasswordResponses.INCORRECT_PASSWORD).then((password) => {
+      declined = password === null;
+      submit(password ?? new PasswordDeclined());
+    });
+  }).catch((error) => {
+    throw declined ? new PasswordDeclined() : error;
+  });
   const pages = doc.numPages;
   let title = '';
   let author = '';
@@ -118,8 +159,11 @@ export async function inspectPdf(buffer: ArrayBuffer): Promise<{ pages: number; 
   } catch {
     // No readable metadata: the file name is used instead.
   }
-  await doc.loadingTask.destroy();
-  return { pages, title, author };
+  try {
+    return { pages, title, author, buffer: asked ? await unlocked(doc, title, author) : original };
+  } finally {
+    await doc.loadingTask.destroy();
+  }
 }
 
 const sizes = new Map<string, { w: number; h: number }>();

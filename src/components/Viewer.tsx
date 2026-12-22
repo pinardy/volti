@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, ty
 import { gestures, underBars } from '../gestures';
 import { drawAhead, type PageSpec } from '../pageCache';
 import { pageSize } from '../pdf';
+import { usePaper } from '../paper';
 import { pageKey, turned, useStore } from '../store';
 import type { Crop, Position } from '../types';
 import { warmInk } from './Ink';
@@ -94,7 +95,7 @@ function PagedViewer({ scoreId }: { scoreId: string }) {
   const position = useStore((s) => s.positions[scoreId]) ?? { page: 1, half: false };
   const twoPages = useStore((s) => s.settings.twoPages);
   const halfTurns = useStore((s) => s.settings.halfTurns);
-  const paper = useStore((s) => s.settings.paper);
+  const paper = usePaper();
   const locked = useStore((s) => s.locked);
   const cropOf = (p: number) => score.pageCrops?.[p] ?? score.crop ?? NO_CROP;
   const turn = useStore((s) => s.turn);

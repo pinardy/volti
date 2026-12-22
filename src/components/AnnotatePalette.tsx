@@ -2,7 +2,7 @@ import { polylineD } from '../geometry';
 import { STAMPS, STAMP_GROUPS, stampFontCss, type StampDef } from '../stamps';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { gestures } from '../gestures';
-import { ERASER_RADII, HIGHLIGHT_COLORS, HIGHLIGHT_WIDTHS, INK_COLORS, PEN_WIDTHS, SIZE_NAMES, STAMP_SIZES, TEXT_SIZES, isSized, useStore, type SizedTool } from '../store';
+import { ERASER_RADII, HIGHLIGHT_COLORS, HIGHLIGHT_WIDTHS, INK_COLORS, MIN_OPACITY, PEN_WIDTHS, SIZE_NAMES, STAMP_SIZES, TEXT_SIZES, isFading, isSized, useStore, type FadingTool, type SizedTool } from '../store';
 import { shapePoints } from '../geometry';
 import { DEFAULT_LAYER, MARK_SCALE_MAX, MARK_SCALE_MIN, layersOf, toolKey, type CustomStamp, type EraserMode, type PaletteDock, type ShapeKind, type Tool } from '../types';
 import { unionBounds } from '../geometry';
@@ -55,6 +55,7 @@ const QUICK_TOOLS: ToolDef[] = [
 const EXTRA_TOOLS: ToolDef[] = [
   { tool: 'stamp', icon: 'stamp', label: 'Stamps' },
   { tool: 'text', icon: 'text', label: 'Text' },
+  { tool: 'note', icon: 'note', label: 'Note' },
   { tool: 'shape', icon: 'shape', label: 'Lines and shapes', short: 'Shapes' },
   { tool: 'select', icon: 'lasso', label: 'Select' },
   { tool: 'snip', icon: 'snip', label: 'Copy part of the page', short: 'Copy bars' },
@@ -97,10 +98,11 @@ const HINTS: Record<Tool, string> = {
   pen: '',
   highlighter: '',
   eraser: 'Drag over markings to remove them. Tap a jump link to delete it. A stylus with a side button or an eraser end erases with any tool: hold the button, or turn the stylus over.',
-  shape: 'Drag to draw. Lines and hairpins snap level when nearly straight. The pen and highlighter rule a line too: draw it, then hold still.',
+  shape: 'Drag to draw. Lines and hairpins snap level when nearly straight. The pen and highlighter do it too: draw a line, arrow, box or circle, then hold still.',
   select: 'Circle markings to select them, or tap one. Drag to move, pull the round handle to resize, tap a colour to recolour. Save as stamp keeps a drawing for reuse.',
   snip: 'Drag a box around bars to copy them, markings included. Then paste them on another page.',
   text: 'Tap the page to type. Return starts a new line, tap anywhere else to finish. Drag text to move it, tap it to edit.',
+  note: 'Tap the page to write a note. It folds into a small icon that opens with a tap. Drag a note to move it.',
   stamp: 'Tap the page to place the stamp. Drag a stamp to move it.',
   link: 'Tap where the jump starts, for example at a repeat sign or D.S.',
 };
@@ -270,7 +272,20 @@ function SizePicker({ tool, onClose }: { tool: SizedTool; onClose(): void }) {
           </button>
         ))}
       </div>
+      {isFading(tool) && <Opacity tool={tool} />}
     </>
+  );
+}
+
+/** How strongly the tool's lines show: a light pencil mark, or a highlight that barely tints the page. */
+function Opacity({ tool }: { tool: FadingTool }) {
+  const opacity = useStore((s) => s.opacities[tool]);
+  return (
+    <label className="slider-row size-picker-opacity">
+      <span>Opacity</span>
+      <Slider min={MIN_OPACITY} max={1} step={0.05} value={opacity} aria-label={`${TOOL_NAMES[tool]} opacity`} onChange={(e) => useStore.getState().setOpacity(Number(e.currentTarget.value))} />
+      <output>{Math.round(opacity * 100)}%</output>
+    </label>
   );
 }
 
@@ -518,7 +533,7 @@ function useTapUndo() {
       tap.widest = Math.max(tap.widest, e.width, e.height);
       const target = e.target as Element;
       // Only on the page, and never from a palm that lands beside a working stylus.
-      if (!target.closest?.('.stage') || target.closest('.palette-wrap, .sel-actions, input, form') || gestures.isPalm('touch')) tap.ok = false;
+      if (!target.closest?.('.stage') || target.closest('.palette-wrap, .sel-actions, .loupe, input, form') || gestures.isPalm('touch')) tap.ok = false;
     };
     const move = (e: PointerEvent) => {
       const from = down.get(e.pointerId);
@@ -600,7 +615,7 @@ export function AnnotatePalette() {
   const current = highlighting ? highlightColor : inkColor;
   // With markings selected, a colour is for them.
   const selected = useStore((s) => !!s.selection);
-  const coloured = tool === 'select' ? selected : tool !== 'eraser' && tool !== 'link' && tool !== 'snip';
+  const coloured = tool === 'select' ? selected : tool !== 'eraser' && tool !== 'link' && tool !== 'snip' && tool !== 'note';
   // Three colours within reach, in places that never move. Each holds whatever colour was last chosen for it from the full set.
   const quickColors = [...useStore((s) => (highlighting ? s.highlightSlots : s.inkSlots))];
   // A colour restored from somewhere else shows in the last place while it is in use.

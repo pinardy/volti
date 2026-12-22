@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { usePaper } from '../paper';
 import { useStore } from '../store';
 import { Icon } from './Icon';
 import { Slider } from './Slider';
@@ -7,7 +8,7 @@ import { cachedThumbnail, thumbnail } from './Panels';
 /** A small picture of the page under the finger while the page slider is dragged. */
 function ScrubPreview({ scoreId, page, count }: { scoreId: string; page: number; count: number }) {
   const rev = useStore((s) => s.scores[scoreId]?.rev ?? 0);
-  const paper = useStore((s) => s.settings.paper);
+  const paper = usePaper();
   const [src, setSrc] = useState(() => cachedThumbnail(scoreId, page, rev) ?? '');
 
   useEffect(() => {

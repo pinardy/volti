@@ -2,6 +2,7 @@ import {
   LineCapStyle,
   LineJoinStyle,
   PDFDocument,
+  PDFHexString,
   PDFName,
   StandardFonts,
   appendQuadraticCurve,
@@ -120,7 +121,14 @@ export async function buildAnnotatedPdf(score: Score, range?: PageRange): Promis
     // Invert that view transform so they land correctly on rotated or cropped pages too.
     const [a, b, c, d, e, f] = (await reader.getPage(record.page)).getViewport({ scale: 1 }).transform;
     const det = a * d - b * c;
-    const highlight = page.node.newExtGState('VoltiHighlight', pdf.context.obj({ Type: 'ExtGState', CA: 0.55, ca: 0.55, BM: PDFName.of('Multiply') }));
+    // One see-through setting for each combination in use on the page.
+    const seeThrough = new Map<string, PDFName>();
+    const fade = (opacity: number, multiply: boolean) => {
+      const key = `${opacity}:${multiply}`;
+      if (!seeThrough.has(key)) seeThrough.set(key, page.node.newExtGState('Volti', pdf.context.obj({ Type: 'ExtGState', CA: opacity, ca: opacity, BM: PDFName.of(multiply ? 'Multiply' : 'Normal') })));
+      return setGraphicsState(seeThrough.get(key)!);
+    };
+    const toPdf = (x: number, y: number) => [(d * (x - e) - c * (y - f)) / det, (a * (y - f) - b * (x - e)) / det];
 
     page.pushOperators(pushGraphicsState(), concatTransformationMatrix(d / det, -b / det, -c / det, a / det, (c * f - d * e) / det, (b * e - a * f) / det));
     const shown = scaleMarks(record.items.filter((i) => !hidden.has(layerOf(i))), score.markScale ?? 1);
@@ -128,7 +136,8 @@ export async function buildAnnotatedPdf(score: Score, range?: PageRange): Promis
     for (const item of ordered) {
       if (item.type === 'stroke') {
         page.pushOperators(pushGraphicsState());
-        if (item.tool === 'highlighter') page.pushOperators(setGraphicsState(highlight));
+        if (item.tool === 'highlighter') page.pushOperators(fade(0.55 * (item.opacity ?? 1), true));
+        else if (item.opacity !== undefined) page.pushOperators(fade(item.opacity, false));
         if (hasPressure(item)) {
           // Pressure strokes are filled outlines, exactly as drawn on screen.
           const poly = inkOutline(item.points, item.pressure!, item.width);
@@ -147,6 +156,13 @@ export async function buildAnnotatedPdf(score: Score, range?: PageRange): Promis
         for (const [n, line] of item.text.split('\n').entries()) {
           if (line) await drawText(pdf, page, helvetica, line, item.x, item.y + n * item.size * TEXT_LINE, item.size, item.color, { fontFamily: 'Helvetica, Arial, sans-serif' }, false);
         }
+      } else if (item.type === 'note') {
+        // A real PDF note, which other readers show as an icon that opens.
+        const [ax, ay] = toPdf(item.x - item.size / 2, item.y - item.size / 2);
+        const [bx, by] = toPdf(item.x + item.size / 2, item.y + item.size / 2);
+        const note = pdf.context.obj({ Type: 'Annot', Subtype: 'Text', Name: 'Note', F: 4, C: [1, 0.87, 0.35], Rect: [Math.min(ax, bx), Math.min(ay, by), Math.max(ax, bx), Math.max(ay, by)] });
+        note.set(PDFName.of('Contents'), PDFHexString.fromText(item.text));
+        page.node.addAnnot(pdf.context.register(note));
       } else {
         const def = STAMP_BY_KIND[item.kind];
         if (!def) continue;

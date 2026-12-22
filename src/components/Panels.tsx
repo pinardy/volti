@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } f
 import { detectCrop } from '../crop';
 import { pageSize, renderPageToCanvas } from '../pdf';
 import { usePresence } from '../presence';
+import { usePaper } from '../paper';
 import { pageKey, useStore } from '../store';
 import { applyPageEdits, isUnchanged, planOf, type PlanPage } from '../pageEdit';
 import { guardScroll, startReorder } from '../reorder';
@@ -299,7 +300,7 @@ export function OverviewPanel() {
   const open = useStore((s) => s.panel === 'overview');
   const score = useStore((s) => (s.activeId ? s.scores[s.activeId] : null));
   const current = useStore((s) => (s.activeId ? s.positions[s.activeId]?.page : 1)) ?? 1;
-  const paper = useStore((s) => s.settings.paper);
+  const paper = usePaper();
   const { setPanel, goTo } = useStore.getState();
   const gridRef = useRef<HTMLDivElement>(null);
   const [editing, setEditing] = useState(false);

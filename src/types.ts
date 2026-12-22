@@ -1,15 +1,16 @@
 /** All page coordinates are PDF points in the page's upright (rotated) view, origin top-left. */
 
-export type Tool = 'pen' | 'highlighter' | 'eraser' | 'shape' | 'text' | 'stamp' | 'select' | 'snip' | 'link';
+export type Tool = 'pen' | 'highlighter' | 'eraser' | 'shape' | 'text' | 'stamp' | 'select' | 'snip' | 'link' | 'note';
 
 /** A key for each annotation tool, for a tablet with a keyboard. */
-export const TOOL_KEYS: Record<string, Tool> = { p: 'pen', h: 'highlighter', e: 'eraser', s: 'stamp', t: 'text', l: 'shape', v: 'select', b: 'snip', k: 'link' };
+export const TOOL_KEYS: Record<string, Tool> = { p: 'pen', h: 'highlighter', e: 'eraser', s: 'stamp', t: 'text', l: 'shape', v: 'select', b: 'snip', k: 'link', n: 'note' };
 /** The key for a tool, as a tooltip shows it. */
 export const toolKey = (tool: Tool) => Object.keys(TOOL_KEYS).find((key) => TOOL_KEYS[key] === tool)?.toUpperCase();
 
 export type ShapeKind = 'line' | 'arrow' | 'rect' | 'ellipse' | 'cresc' | 'dim';
 export type EraserMode = 'whole' | 'part';
-export type PaperMode = 'white' | 'sepia' | 'night';
+/** Auto is night while the device is in dark mode, and white otherwise. */
+export type PaperMode = 'white' | 'sepia' | 'night' | 'auto';
 /** Colour of the bars and panels around the page. */
 export type Theme = 'dark' | 'light' | 'auto';
 
@@ -25,6 +26,8 @@ export interface StrokeItem {
   pressure?: number[];
   /** Drawn as straight segments (shapes) instead of a smoothed curve. */
   straight?: boolean;
+  /** How strongly it shows, 0 to 1. Absent means 1. (All highlighting is see-through besides.) */
+  opacity?: number;
 }
 
 export interface TextItem {
@@ -62,8 +65,20 @@ export interface ImageItem {
   src: string;
 }
 
+/** A longer comment, folded into a small icon on the page until it is tapped. */
+export interface NoteItem {
+  id: string;
+  type: 'note';
+  /** Centre of the icon. */
+  x: number;
+  y: number;
+  /** Width and height of the icon. */
+  size: number;
+  text: string;
+}
+
 /** Every marking belongs to a layer; markings saved before layers existed belong to the first one. */
-export type Item = (StrokeItem | TextItem | StampItem | ImageItem) & { layer?: string };
+export type Item = (StrokeItem | TextItem | StampItem | ImageItem | NoteItem) & { layer?: string };
 
 export interface Layer {
   id: string;
@@ -170,7 +185,7 @@ export interface Settings {
    * resting palm still zoom and turn pages, but never touch the ink.
    */
   stylusOnly: boolean;
-  /** Page colour: plain white, warm sepia, or inverted for dark rooms. */
+  /** Page colour: plain white, warm sepia, inverted for dark rooms, or white and inverted by turns with the device's dark mode. */
   paper: PaperMode;
   /** Dark or light bars, or whichever the device is set to. */
   theme: Theme;
@@ -210,8 +225,8 @@ export const layerOf = (item: Item) => item.layer ?? DEFAULT_LAYER;
 export const MARK_SCALE_MIN = 0.4;
 export const MARK_SCALE_MAX = 2.5;
 
-/** Stamps and text drawn k times their saved size, around their own anchor. Pen strokes are left as drawn. */
+/** Stamps, text and note icons drawn k times their saved size, around their own anchor. Pen strokes are left as drawn. */
 export function scaleMarks(items: Item[], k: number): Item[] {
   if (k === 1) return items;
-  return items.map((i) => (i.type === 'stamp' || i.type === 'text' ? { ...i, size: Math.round(i.size * k * 1000) / 1000 } : i));
+  return items.map((i) => (i.type === 'stamp' || i.type === 'text' || i.type === 'note' ? { ...i, size: Math.round(i.size * k * 1000) / 1000 } : i));
 }

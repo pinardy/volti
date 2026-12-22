@@ -997,6 +997,29 @@ button:disabled {
   stroke-dasharray: 3 2.5;
 }
 
+.hover-mark {
+  pointer-events: none;
+}
+
+/* Words that were searched for, pointed out for a few seconds. */
+.found {
+  fill: rgba(255, 214, 10, 0.4);
+  stroke: #d99a00;
+  stroke-width: 1.4;
+  pointer-events: none;
+  animation: found 4s ease-in forwards;
+}
+
+@keyframes found {
+  0%,
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
 .jump-flash {
   fill: rgba(36, 86, 201, 0.22);
   stroke: var(--blue-pencil);
@@ -2014,6 +2037,181 @@ select {
   color: var(--muted);
   text-align: right;
   font-variant-numeric: tabular-nums;
+}
+
+.size-picker-opacity {
+  padding: 2px 8px 0;
+}
+
+.found-text {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.found-text mark {
+  border-radius: 3px;
+  background: #ffd60a;
+  color: #1f2023;
+}
+
+/* ---- A note unfolded beside its icon ---- */
+.note-card {
+  position: fixed;
+  z-index: 24;
+  width: min(300px, calc(100vw - 16px));
+  padding: 10px;
+  border-radius: 12px;
+  background: #fff3b0;
+  color: #1f2023;
+  box-shadow: 0 0 0 1px rgba(138, 109, 0, 0.45), 0 14px 40px rgba(0, 0, 0, 0.45);
+}
+
+.note-card textarea {
+  display: block;
+  width: 100%;
+  max-height: 45vh;
+  padding: 4px 6px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: 16px/1.4 var(--ui);
+  resize: none;
+  user-select: text;
+  -webkit-user-select: text;
+  color-scheme: light;
+}
+
+.note-card textarea::placeholder {
+  color: #6b5a1e;
+}
+
+.note-actions,
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.note-card .btn:not(.btn-primary) {
+  background: transparent;
+  color: #5c4a00;
+}
+
+/* ---- Password of a protected PDF ---- */
+.dialog-wrap {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.55);
+}
+
+.dialog {
+  width: min(400px, 100%);
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--bar-2);
+  color: var(--text);
+}
+
+.dialog h2 {
+  margin: 0 0 8px;
+}
+
+.dialog p {
+  margin: 0 0 12px;
+  color: var(--muted);
+}
+
+.dialog input {
+  width: 100%;
+}
+
+.dialog .dialog-error {
+  margin: 8px 0 0;
+  color: var(--text);
+}
+
+/* ---- Magnifying glass ---- */
+.loupe {
+  position: fixed;
+  z-index: 18;
+  touch-action: none;
+  cursor: grab;
+}
+
+.loupe-glass {
+  position: relative;
+  overflow: hidden;
+  border: 0 solid #fff;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5), 0 10px 34px rgba(0, 0, 0, 0.5);
+}
+
+.paper-night .loupe-glass,
+.paper-night.loupe .loupe-glass {
+  background: #1a1a1a;
+}
+
+.loupe canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.loupe-grip {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: fit-content;
+  margin: 6px auto 0;
+  padding: 0 2px 0 12px;
+  border-radius: 22px;
+  background: var(--bar-2);
+  color: var(--text);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+}
+
+/* ---- Paper ---- */
+.print-sheets {
+  display: none;
+}
+
+@media print {
+  html,
+  body {
+    position: static !important;
+    height: auto !important;
+    overflow: visible !important;
+    background: #fff !important;
+  }
+
+  /* The app itself is never printed, only the pages prepared for it. */
+  body > :not(.print-sheets) {
+    display: none !important;
+  }
+
+  .print-sheets {
+    display: block;
+  }
+
+  .print-sheets img {
+    display: block;
+    width: 100vw;
+    height: 100vh;
+    object-fit: contain;
+    break-after: page;
+    break-inside: avoid;
+  }
+
+  .print-sheets img:last-child {
+    break-after: auto;
+  }
 }
 
 /* ---- Library: search, tags, details, backup ---- */

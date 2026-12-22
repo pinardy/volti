@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import * as db from './db';
 import { scrollBus } from './gestures';
-import { forgetDoc, inspectPdf, loadDoc, releaseDoc } from './pdf';
+import { PasswordDeclined, forgetDoc, inspectPdf, loadDoc, releaseDoc } from './pdf';
 import { forgetCover } from './covers';
 import { STAMP_BY_KIND } from './stamps';
 import { DEFAULT_LAYER, layersOf, uid, type CustomStamp, type Layer, type Bookmark, type EraserMode, type Item, type JumpLink, type PagePoint, type Position, type Score, type Setlist, type Settings, type ShapeKind, type Tool } from './types';
@@ -19,8 +19,15 @@ export const SIZE_NAMES = ['Extra small', 'Small', 'Medium', 'Large', 'Extra lar
 export const MEDIUM = 2;
 
 /** The tools whose markings come in sizes. Each remembers its own. */
+/** The tools whose lines can be made fainter. */
+export type FadingTool = 'pen' | 'highlighter' | 'shape';
+export const isFading = (tool: Tool): tool is FadingTool => tool === 'pen' || tool === 'highlighter' || tool === 'shape';
+export const MIN_OPACITY = 0.2;
+/** Width of a note's icon, in points, before the score's marking size. */
+export const NOTE_SIZE = 18;
+
 export type SizedTool = 'pen' | 'highlighter' | 'eraser' | 'shape' | 'text' | 'stamp';
-export const isSized = (tool: Tool): tool is SizedTool => tool !== 'select' && tool !== 'snip' && tool !== 'link';
+export const isSized = (tool: Tool): tool is SizedTool => tool !== 'select' && tool !== 'snip' && tool !== 'link' && tool !== 'note';
 /** The tools for a quick mark in rehearsal. They keep fixed places on the palette; the rest share one. */
 export const isQuickTool = (tool: Tool) => tool === 'pen' || tool === 'highlighter' || tool === 'eraser';
 /** Stamps offered before any have been chosen, and how many recent ones are kept. */
@@ -112,7 +119,7 @@ interface UndoStep {
   after: Item[];
 }
 
-type Panel = 'library' | 'marks' | 'overview' | 'crop' | 'scan' | 'layers' | 'pages' | null;
+type Panel = 'library' | 'search' | 'marks' | 'overview' | 'crop' | 'scan' | 'layers' | 'pages' | null;
 
 export interface Selection {
   scoreId: string;
@@ -169,6 +176,9 @@ export interface State {
   inkColor: string;
   highlightColor: string;
   sizes: Record<SizedTool, number>;
+  /** How strongly each tool's lines show, from MIN_OPACITY to 1. */
+  opacities: Record<FadingTool, number>;
+  setOpacity(opacity: number): void;
   /** Colours picked beyond the built-in ones, most recent first. Shared by ink and highlighter. */
   customColors: string[];
   addCustomColor(color: string): void;
@@ -180,7 +190,18 @@ export interface State {
   toolsOpen: boolean;
   barsVisible: boolean;
   pendingLink: (PagePoint & { scoreId: string; label: string }) | null;
-  flash: (PagePoint & { scoreId: string; at: number }) | null;
+  /** A spot on the page to point out for a moment: where a jump landed, or the words that were searched for (`box`). */
+  flash: (PagePoint & { scoreId: string; at: number; box?: { w: number; h: number } }) | null;
+  /** Go to a page and point out a spot on it. */
+  showSpot(scoreId: string, spot: PagePoint & { box?: { w: number; h: number } }): void;
+  /** The note that is open: one on the page, or (without an id) a new one about to be written at that spot. */
+  openNote: (PagePoint & { scoreId: string; id: string | null; anchor: { left: number; top: number; right: number; bottom: number } }) | null;
+  setOpenNote(note: State['openNote']): void;
+  /** A PDF being added needs its password. */
+  passwordAsk: { fileName: string; wrong: boolean; answer(password: string | null): void } | null;
+  /** The magnifying glass is on the page. */
+  loupe: boolean;
+  setLoupe(on: boolean): void;
   toast: { text: string; at: number; action?: ToastAction } | null;
   /** Progress of an import of several files. */
   importing: { done: number; total: number } | null;
@@ -302,7 +323,7 @@ export interface State {
 }
 
 /** What is remembered of the pen between visits. */
-const PEN_KEYS = ['tool', 'lastExtra', 'inkColor', 'highlightColor', 'sizes', 'stampKind', 'shapeKind', 'eraserMode', 'customColors', 'recentStamps', 'inkSlots', 'highlightSlots'] as const;
+const PEN_KEYS = ['tool', 'lastExtra', 'inkColor', 'highlightColor', 'sizes', 'opacities', 'stampKind', 'shapeKind', 'eraserMode', 'customColors', 'recentStamps', 'inkSlots', 'highlightSlots'] as const;
 /** How many colours of your own are kept beside the built-in ones. */
 export const MAX_CUSTOM_COLORS = 3;
 /** How many colours the palette keeps within reach. */
@@ -339,15 +360,25 @@ export const useStore = create<State>((set, get) => {
 
   /**
    * Choosing a colour while markings are selected gives them that colour, in one step that undo takes back.
-   * Highlighting keeps its own colours (an ink colour would hide the notes), and a copied picture has none.
+   * Highlighting keeps its own colours (an ink colour would hide the notes); a copied picture or a note has none to change.
    */
   const recolourSelection = (color: string) => {
     const sel = get().selection;
     if (!sel) return;
     const items = get().items[pageKey(sel.scoreId, sel.page)] ?? [];
-    const dyed = items.map((i) => (!sel.ids.includes(i.id) || i.type === 'image' || (i.type === 'stroke' && i.tool === 'highlighter') || i.color === color ? i : { ...i, color }));
+    const dyed = items.map((i) => (!sel.ids.includes(i.id) || i.type === 'image' || i.type === 'note' || (i.type === 'stroke' && i.tool === 'highlighter') || i.color === color ? i : { ...i, color }));
     if (dyed.some((item, n) => item !== items[n])) get().commitItems(sel.scoreId, sel.page, dyed);
   };
+
+  /** Ask for the password of a PDF being added. Null when the person gives up. */
+  const askPassword = (fileName: string, wrong: boolean) =>
+    new Promise<string | null>((resolve) => {
+      const answer = (password: string | null) => {
+        set({ passwordAsk: null });
+        resolve(password);
+      };
+      set({ passwordAsk: { fileName, wrong, answer } });
+    });
 
   const applyStep = (scoreId: string, step: UndoStep, items: Item[]) => {
     set((s) => ({ items: { ...s.items, [pageKey(scoreId, step.page)]: items } }));
@@ -392,6 +423,7 @@ export const useStore = create<State>((set, get) => {
       get().assignColor(c);
     },
     sizes: { pen: MEDIUM, highlighter: MEDIUM, eraser: MEDIUM, shape: MEDIUM, text: MEDIUM, stamp: MEDIUM },
+    opacities: { pen: 1, highlighter: 1, shape: 1 },
     stampKind: STARTER_STAMPS[0],
     panel: null,
     toolsOpen: false,
@@ -401,6 +433,15 @@ export const useStore = create<State>((set, get) => {
     barsVisible: true,
     pendingLink: null,
     flash: null,
+    openNote: null,
+    setOpenNote(openNote) {
+      set({ openNote });
+    },
+    passwordAsk: null,
+    loupe: false,
+    setLoupe(loupe) {
+      set({ loupe });
+    },
     toast: null,
     importing: null,
     lastBackupAt: null,
@@ -447,8 +488,8 @@ export const useStore = create<State>((set, get) => {
       if (files.length > 1) set({ importing: { done: 0, total: files.length } });
       for (const [index, file] of files.entries()) {
         try {
-          const buffer = await file.arrayBuffer();
-          const { pages: pageCount, title, author } = await inspectPdf(buffer);
+          // A protected file is kept as an unlocked copy, so it opens, exports and can be edited like any other.
+          const { pages: pageCount, title, author, buffer } = await inspectPdf(await file.arrayBuffer(), (wrong) => askPassword(file.name, wrong));
           const fromName = titleFromFile(file.name);
           const score: Score = {
             id: uid(),
@@ -470,6 +511,10 @@ export const useStore = create<State>((set, get) => {
           }));
           added.push(score.id);
         } catch (error) {
+          if (error instanceof PasswordDeclined) {
+            get().showToast(`“${file.name}” was not added: it needs its password.`);
+            continue;
+          }
           const full = error instanceof DOMException && error.name === 'QuotaExceededError';
           get().showToast(full ? `No storage left for “${file.name}”. Delete some scores and try again.` : `“${file.name}” could not be read as a PDF.`);
         }
@@ -677,9 +722,11 @@ export const useStore = create<State>((set, get) => {
     },
 
     applyPen(pen) {
-      const { sizes, customColors, recentStamps, inkSlots, highlightSlots, ...rest } = pen as Partial<PenSetup>;
+      const { sizes, opacities, customColors, recentStamps, inkSlots, highlightSlots, ...rest } = pen as Partial<PenSetup>;
       const known = Object.fromEntries(Object.entries(rest).filter(([key, value]) => (PEN_KEYS as readonly string[]).includes(key) && typeof value === 'string'));
       set({ ...known, sizes: { ...get().sizes, ...sizes }, ...(Array.isArray(customColors) ? { customColors: customColors.filter((c) => typeof c === 'string').slice(0, MAX_CUSTOM_COLORS) } : {}) } as Partial<State>);
+      const faded = Object.entries(opacities ?? {}).filter(([key, value]) => isFading(key as Tool) && typeof value === 'number' && value >= MIN_OPACITY && value <= 1);
+      set({ opacities: { ...get().opacities, ...Object.fromEntries(faded) } });
       const slots = (value: unknown) => Array.isArray(value) && value.length === QUICK_SLOTS && value.every((c) => typeof c === 'string');
       if (slots(inkSlots)) set({ inkSlots });
       if (slots(highlightSlots)) set({ highlightSlots });
@@ -922,12 +969,18 @@ export const useStore = create<State>((set, get) => {
     },
 
     followLink(scoreId, link) {
-      get().setPosition(scoreId, { page: link.to.page, half: false });
+      get().showSpot(scoreId, link.to);
+    },
+    showSpot(scoreId, spot) {
+      get().setPosition(scoreId, { page: spot.page, half: false });
+      // Bars that lie over the page would cover words found near its top or bottom.
+      if (spot.box && get().settings.autoHideBars) set({ barsVisible: false });
       const at = Date.now();
-      set({ flash: { ...link.to, scoreId, at } });
+      set({ flash: { ...spot, scoreId, at } });
+      // Words take longer to find on the page than a landing place.
       setTimeout(() => {
         if (get().flash?.at === at) set({ flash: null });
-      }, 2000);
+      }, spot.box ? 4000 : 2000);
     },
 
     createFolder(name) {
@@ -1021,7 +1074,7 @@ export const useStore = create<State>((set, get) => {
     setLocked(locked) {
       // Said as the bars go, because the only way back is a press and hold nobody would guess.
       if (locked && !get().locked) get().showToast('Locked. Press and hold the lock in the corner to unlock.');
-      set({ locked, annotating: false, selection: null, pendingLink: null, panel: null, toolsOpen: false, barsVisible: !locked });
+      set({ locked, loupe: false, openNote: null, annotating: false, selection: null, pendingLink: null, panel: null, toolsOpen: false, barsVisible: !locked });
     },
     setFaceTurns(faceTurns) {
       set({ faceTurns });
@@ -1047,6 +1100,10 @@ export const useStore = create<State>((set, get) => {
     setSize(size) {
       const { tool, sizes } = get();
       if (isSized(tool)) set({ sizes: { ...sizes, [tool]: size } });
+    },
+    setOpacity(opacity) {
+      const { tool, opacities } = get();
+      if (isFading(tool)) set({ opacities: { ...opacities, [tool]: opacity } });
     },
     setStampKind(stampKind) {
       set({ stampKind, tool: 'stamp', lastExtra: 'stamp', quickInk: false, recentStamps: withRecentStamp(get().recentStamps, stampKind) });

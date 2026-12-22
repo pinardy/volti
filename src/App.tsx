@@ -12,9 +12,14 @@ import { ToolsCard } from './components/ToolsCard';
 import { TopBar } from './components/TopBar';
 import { Viewer } from './components/Viewer';
 import { Cover } from './components/Cover';
+import { Loupe } from './components/Loupe';
+import { NoteCard } from './components/NoteCard';
+import { PasswordDialog } from './components/PasswordDialog';
+import { SearchPanel } from './components/SearchPanel';
 import { isPdf, pickPdfs } from './files';
 import { receiveFiles } from './openWith';
 import { usePresence } from './presence';
+import { usePaper } from './paper';
 import { useStore } from './store';
 import { TOOL_KEYS } from './types';
 import { useSeamlessSwitch } from './viewerSwap';
@@ -118,7 +123,7 @@ const STAFF = (
 function Welcome() {
   const scores = useStore((s) => s.scores);
   const { setPanel, openScore } = useStore.getState();
-  const paper = useStore((s) => s.settings.paper);
+  const paper = usePaper();
   const recent = Object.values(scores)
     .sort((a, b) => (b.openedAt ?? b.addedAt) - (a.openedAt ?? a.addedAt))
     .slice(0, 6);
@@ -354,6 +359,11 @@ export default function App() {
         else s.undo();
         return;
       }
+      if (mod && !e.shiftKey && e.key.toLowerCase() === 'f' && s.activeId) {
+        e.preventDefault();
+        s.setPanel('search');
+        return;
+      }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       // Space and Enter belong to a focused button; everywhere else they turn the page.
       if ((e.key === ' ' || e.key === 'Enter') && target?.closest('button')) return;
@@ -367,7 +377,7 @@ export default function App() {
       }
       if (s.annotating && ['1', '2', '3'].includes(e.key)) {
         const slots = s.tool === 'highlighter' ? s.highlightSlots : s.inkSlots;
-        if (s.tool !== 'eraser' && s.tool !== 'snip' && s.tool !== 'link' && (s.tool !== 'select' || s.selection)) s.setColor(slots[Number(e.key) - 1]);
+        if (s.tool !== 'eraser' && s.tool !== 'snip' && s.tool !== 'link' && s.tool !== 'note' && (s.tool !== 'select' || s.selection)) s.setColor(slots[Number(e.key) - 1]);
         return;
       }
       switch (e.key) {
@@ -472,6 +482,7 @@ export default function App() {
         <GestureHint />
         {annotating && activeId && !lockOn && <AnnotatePalette />}
         <PaletteHandle />
+        <Loupe />
         {(barsOff || lockOn) && <PageFlash />}
       </main>
       {activeId && <BottomBar />}
@@ -479,6 +490,7 @@ export default function App() {
         <>
           <LibraryPanel />
           <MarksPanel />
+          <SearchPanel />
           <OverviewPanel />
           <CropPanel />
           <LayersPanel />
@@ -486,6 +498,8 @@ export default function App() {
         </>
       )}
       <ScanPanel />
+      <NoteCard />
+      <PasswordDialog />
       {lockOn && <LockBadge />}
       <ImportProgress />
       <Toast />

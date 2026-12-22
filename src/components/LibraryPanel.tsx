@@ -3,6 +3,7 @@ import { usePresence } from '../presence';
 import { startReorder } from '../reorder';
 import { Cover } from './Cover';
 import { pickPdfs } from '../files';
+import { usePaper } from '../paper';
 import { useStore } from '../store';
 import type { LibrarySort, Score, Setlist } from '../types';
 import type { OpenedBackup, RestoreMode } from '../backup';
@@ -770,7 +771,7 @@ export function LibraryPanel() {
   const setPanel = useStore((s) => s.setPanel);
   const [view, setView] = useState<'scores' | 'setlists' | 'backup'>('scores');
   const backupDue = useBackupState().due;
-  const paper = useStore((s) => s.settings.paper);
+  const paper = usePaper();
   const { mounted, closing } = usePresence(open);
   if (!mounted) return null;
 

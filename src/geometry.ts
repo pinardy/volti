@@ -126,6 +126,7 @@ function measure(item: Item): Box {
     return { x0: item.x, y0: item.y - item.size, x1: item.x + width, y1: item.y + (lines.length - 1) * item.size * TEXT_LINE + item.size * 0.3 };
   }
   if (item.type === 'image') return { x0: item.x, y0: item.y, x1: item.x + item.w, y1: item.y + item.h };
+  if (item.type === 'note') return { x0: item.x - item.size / 2, y0: item.y - item.size / 2, x1: item.x + item.size / 2, y1: item.y + item.size / 2 };
   const { hw, hh } = stampExtent(item.kind, item.size);
   return { x0: item.x - hw, y0: item.y - hh, x1: item.x + hw, y1: item.y + hh };
 }
@@ -253,6 +254,133 @@ export function shapePoints(kind: ShapeKind, x0: number, y0: number, x1: number,
       return out;
     }
   }
+}
+
+/** A clean shape read from a hand-drawn stroke: a line or arrow between two points, or a box or circle around a centre. */
+export type Recognised = { kind: 'line' | 'arrow'; x0: number; y0: number; x1: number; y1: number } | { kind: 'rect' | 'ellipse'; points: number[]; cx: number; cy: number };
+
+/**
+ * The shape a stroke was meant to be, or null when it is not clearly one (a slur, a letter, a scribble).
+ * `perPx` is how many page points a screen pixel covers: a hand is as unsteady on screen at any zoom.
+ */
+export function recogniseShape(p: number[], perPx: number): Recognised | null {
+  const n = p.length;
+  if (n < 6) return null;
+  const x0 = p[0];
+  const y0 = p[1];
+  /** How far along the stroke each point is, and how far from its start as the crow flies. */
+  const along = [0];
+  const reach = [0];
+  for (let i = 2; i < n; i += 2) {
+    along.push(along[i / 2 - 1] + Math.hypot(p[i] - p[i - 2], p[i + 1] - p[i - 1]));
+    reach.push(Math.hypot(p[i] - x0, p[i + 1] - y0));
+  }
+  // The tip, if this is an arrow: the farthest point from the start, the first time the pen got there (it often comes back while drawing the head).
+  const farthest = Math.max(...reach);
+  const nearly = reach.findIndex((d) => d >= farthest - Math.max(4 * perPx, farthest * 0.04));
+  let tip = nearly * 2;
+  while (tip + 2 < n && reach[tip / 2 + 1] > reach[tip / 2]) tip += 2;
+  const total = along[along.length - 1];
+  /** Is the stroke from its start to point `end` close to a straight line? */
+  const straightTo = (end: number) => {
+    const dx = p[end] - x0;
+    const dy = p[end + 1] - y0;
+    const chord = Math.hypot(dx, dy);
+    if (chord < 24 * perPx || along[end / 2] > chord * 1.2) return false;
+    let bow = 0;
+    for (let i = 2; i < end; i += 2) bow = Math.max(bow, Math.abs((p[i] - x0) * dy - (p[i + 1] - y0) * dx) / chord);
+    return bow <= Math.max(3 * perPx, chord * 0.07);
+  };
+  if (straightTo(n - 2)) return { kind: 'line', x0, y0, x1: p[n - 2], y1: p[n - 1] };
+
+  // An arrow: a straight shaft, then a head drawn back from its tip with a barb on either side.
+  if (straightTo(tip)) {
+    const shaft = Math.hypot(p[tip] - x0, p[tip + 1] - y0);
+    const ux = (p[tip] - x0) / shaft;
+    const uy = (p[tip + 1] - y0) / shaft;
+    let left = 0;
+    let right = 0;
+    let far = 0;
+    for (let i = tip + 2; i < n; i += 2) {
+      const side = (p[i] - p[tip]) * uy - (p[i + 1] - p[tip + 1]) * ux;
+      left = Math.max(left, side);
+      right = Math.max(right, -side);
+      far = Math.max(far, Math.hypot(p[i] - p[tip], p[i + 1] - p[tip + 1]));
+    }
+    const barb = Math.max(4 * perPx, shaft * 0.04);
+    if (left > barb && right > barb && far < shaft * 0.6 && total - along[tip / 2] < shaft * 2) return { kind: 'arrow', x0, y0, x1: p[tip], y1: p[tip + 1] };
+  }
+
+  // A box or circle: once round, ending near where it began. Its points are first spread evenly, as a slow hand leaves more of them.
+  const even: number[] = [];
+  const STEPS = 64;
+  for (let k = 0, i = 1; k < STEPS; k++) {
+    const at = (total * k) / STEPS;
+    while (along[i] < at) i++;
+    const t = (at - along[i - 1]) / (along[i] - along[i - 1] || 1);
+    even.push(p[2 * i - 2] + (p[2 * i] - p[2 * i - 2]) * t, p[2 * i - 1] + (p[2 * i + 1] - p[2 * i - 1]) * t);
+  }
+  const box = (q: number[]) => {
+    const xs = q.filter((_, i) => i % 2 === 0);
+    const ys = q.filter((_, i) => i % 2 === 1);
+    return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
+  };
+  const b = box(even);
+  const w = b.x1 - b.x0;
+  const h = b.y1 - b.y0;
+  if (Math.max(w, h) < 16 * perPx || Math.min(w, h) < 8 * perPx) return null;
+  // The ends may overlap or fall short of each other a little.
+  let gap = Infinity;
+  for (let i = 0; i < n; i += 2) {
+    if (along[i / 2] < total * 0.2) gap = Math.min(gap, Math.hypot(p[i] - p[n - 2], p[i + 1] - p[n - 1]));
+    if (along[i / 2] > total * 0.8) gap = Math.min(gap, Math.hypot(p[i] - x0, p[i + 1] - y0));
+  }
+  if (gap > Math.max(10 * perPx, Math.hypot(w, h) * 0.2)) return null;
+
+  /** How far the points lie from the shape that fills their box, on average, as a share of its half width and height. */
+  const miss = (q: number[], distance: (u: number, v: number) => number) => {
+    const c = box(q);
+    let sum = 0;
+    for (let i = 0; i < q.length; i += 2) sum += Math.abs(distance(((q[i] - c.x0) / (c.x1 - c.x0 || 1)) * 2 - 1, ((q[i + 1] - c.y0) / (c.y1 - c.y0 || 1)) * 2 - 1) - 1);
+    return sum / (q.length / 2);
+  };
+  // A circle may be a slanted oval, such as one around a rising group of notes.
+  const cx = (b.x0 + b.x1) / 2;
+  const cy = (b.y0 + b.y1) / 2;
+  let sxx = 0;
+  let syy = 0;
+  let sxy = 0;
+  for (let i = 0; i < even.length; i += 2) {
+    sxx += (even[i] - cx) ** 2;
+    syy += (even[i + 1] - cy) ** 2;
+    sxy += (even[i] - cx) * (even[i + 1] - cy);
+  }
+  let slant = Math.atan2(2 * sxy, sxx - syy) / 2;
+  const turn = (q: number[], a: number) => q.map((_, i) => (i % 2 ? cy + (q[i - 1] - cx) * Math.sin(a) + (q[i] - cy) * Math.cos(a) : cx + (q[i] - cx) * Math.cos(a) - (q[i + 1] - cy) * Math.sin(a)));
+  let upright = turn(even, -slant);
+  let e = box(upright);
+  const offAxis = Math.abs(((((slant * 180) / Math.PI) % 90) + 135) % 90 - 45);
+  if (offAxis < 8 || Math.min(e.x1 - e.x0, e.y1 - e.y0) > Math.max(e.x1 - e.x0, e.y1 - e.y0) * 0.82) {
+    slant = 0;
+    upright = even;
+    e = b;
+  }
+  const round = miss(upright, (u, v) => Math.hypot(u, v));
+  const square = miss(even, (u, v) => Math.max(Math.abs(u), Math.abs(v)));
+  if (Math.min(round, square) > 0.1) return null;
+  // Once round, not a coil or a filled-in blob.
+  const [ew, eh] = [e.x1 - e.x0, e.y1 - e.y0];
+  const around = square < round ? 2 * (w + h) : (Math.PI / 2) * (1.5 * (ew + eh) - Math.sqrt(ew * eh));
+  if (total < around * 0.75 || total > around * 1.35) return null;
+  if (square < round) return { kind: 'rect', points: shapePoints('rect', b.x0, b.y0, b.x1, b.y1), cx, cy };
+  return { kind: 'ellipse', points: turn(shapePoints('ellipse', e.x0, e.y0, e.x1, e.y1), slant), cx, cy };
+}
+
+/** A recognised shape as the pen moves on from (px, py), where it was recognised, to (x, y): the end of a line or arrow goes along, a box or circle grows or shrinks around its centre. */
+export function stretchShape(s: Recognised, px: number, py: number, x: number, y: number): number[] {
+  if (!('points' in s)) return shapePoints(s.kind, s.x0, s.y0, s.x1 + x - px, s.y1 + y - py);
+  const k = Math.max(0.3, Math.min(4, Math.hypot(x - s.cx, y - s.cy) / (Math.hypot(px - s.cx, py - s.cy) || 1)));
+  return s.points.map((c, i) => (i % 2 ? s.cy + (c - s.cy) * k : s.cx + (c - s.cx) * k));
 }
 
 /**

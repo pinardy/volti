@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { gestures, scrollBus, underBars } from '../gestures';
 import { pageSize } from '../pdf';
+import { usePaper } from '../paper';
 import { useStore } from '../store';
 import { Icon } from './Icon';
 import { CroppedPage, NO_CROP } from './Viewer';
@@ -24,7 +25,7 @@ const savedZooms = new Map<string, number>();
 export function ScrollViewer({ scoreId }: { scoreId: string }) {
   const score = useStore((s) => s.scores[scoreId]);
   const position = useStore((s) => s.positions[scoreId]) ?? { page: 1, half: false };
-  const paper = useStore((s) => s.settings.paper);
+  const paper = usePaper();
   const annotating = useStore((s) => s.annotating);
   const flash = useStore((s) => s.flash);
   const ref = useRef<HTMLDivElement>(null);

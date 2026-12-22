@@ -35,8 +35,17 @@ export function warmInk(items: Item[]) {
 /** One marking, drawn in page points. */
 export const ItemView = memo(function ItemView({ item }: { item: Item }) {
   if (item.type === 'stroke') {
-    if (hasPressure(item)) return <path d={strokeD(item)} fill={item.color} />;
-    return <path d={strokeD(item)} fill="none" stroke={item.color} strokeWidth={item.width} strokeLinecap="round" strokeLinejoin="round" />;
+    if (hasPressure(item)) return <path d={strokeD(item)} fill={item.color} opacity={item.opacity} />;
+    return <path d={strokeD(item)} fill="none" stroke={item.color} strokeWidth={item.width} strokeLinecap="round" strokeLinejoin="round" opacity={item.opacity} />;
+  }
+  if (item.type === 'note') {
+    // Drawn on a 20 by 20 square: a yellow slip with a folded corner and three lines of writing.
+    return (
+      <g transform={`translate(${item.x} ${item.y}) scale(${item.size / 20})`} strokeLinecap="round" strokeLinejoin="round">
+        <path d="M-9 -7a2 2 0 0 1 2 -2h14a2 2 0 0 1 2 2v9l-7 7h-9a2 2 0 0 1 -2 -2z" fill="#ffdf5a" stroke="#8a6d00" strokeWidth={1.2} />
+        <path d="M9 2h-5a2 2 0 0 0 -2 2v5M-5 -4.5h10M-5 -0.8h10M-5 2.9h4" fill="none" stroke="#8a6d00" strokeWidth={1.2} />
+      </g>
+    );
   }
   if (item.type === 'image') {
     return <image href={item.src} x={item.x} y={item.y} width={item.w} height={item.h} preserveAspectRatio="none" />;
