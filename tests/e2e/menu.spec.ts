@@ -119,6 +119,22 @@ test.describe('on a phone with little height', () => {
   });
 });
 
+for (const viewport of [PHONE, { width: 375, height: 667 }]) {
+  test.describe(`with a font that is wider than most, on ${viewport.width} by ${viewport.height}`, () => {
+    test.use({ viewport });
+
+    test('both levels fit', async ({ page }) => {
+      await openScore(page);
+      // Every device has its own font. This makes any of them about as wide as the widest.
+      await page.addStyleTag({ content: '.menu { letter-spacing: 0.08em }' });
+      await openMenu(page);
+      await expectToFit(page);
+      await item(page, 'More settings').click();
+      await expectToFit(page);
+    });
+  });
+}
+
 for (const [held, viewport] of [['upright', undefined], ['on its side', LANDSCAPE]] as const) {
   test.describe(`on a tablet held ${held}`, () => {
     if (viewport) test.use({ viewport });

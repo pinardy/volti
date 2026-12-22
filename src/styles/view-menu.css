@@ -160,6 +160,33 @@
   white-space: nowrap;
 }
 
+@media (max-width: 719.98px) {
+  /* Letters are wider on some devices. A second line here would push the last rows out of sight. */
+  .more-menu small {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .more-menu .menu-field {
+    flex-wrap: nowrap;
+  }
+
+  .more-menu .menu-field > span {
+    flex: 1 0 auto;
+  }
+
+  /* The room around the words is what gives way. */
+  .more-menu .segments {
+    flex: 0 1 270px;
+    min-width: 0;
+  }
+
+  .more-menu .segments button {
+    padding: 0 2px;
+  }
+}
+
 .switch {
   position: relative;
   flex: none;
