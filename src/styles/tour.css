@@ -1,0 +1,99 @@
+/* ---- The tour's card ---- */
+.tour-card {
+  position: fixed;
+  top: calc(env(safe-area-inset-top) + 62px);
+  left: 50%;
+  /* Over the page, under the bars and tools with the menus and panels that a step opens. */
+  z-index: 4;
+  width: min(430px, calc(100vw - 20px));
+  padding: 12px 14px 10px 16px;
+  transform: translateX(-50%);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--blue);
+  border-radius: 12px;
+  background: var(--bar-2);
+  color: var(--text);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+}
+
+.tour-card.is-low {
+  top: auto;
+  bottom: calc(env(safe-area-inset-bottom) + 72px);
+}
+
+/* A message goes above the card. At the top it would cover the bars that were brought forward. */
+.app:has(.tour-card.is-low) .toast {
+  bottom: calc(env(safe-area-inset-bottom) + 244px);
+}
+
+.tour-words {
+  animation: rise-in 0.22s ease;
+}
+
+.tour-card h3 {
+  margin: 0 0 3px;
+  font: italic 20px/1.25 var(--score);
+}
+
+.tour-card p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+
+.tour-sign {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 22px;
+  margin: 0 1px;
+  border-radius: 6px;
+  background: var(--bar-3);
+  color: var(--text);
+  vertical-align: -5px;
+}
+
+.tour-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.tour-dots {
+  display: flex;
+  flex: 1;
+  gap: 6px;
+}
+
+.tour-dots i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--line);
+}
+
+.tour-dots .is-now {
+  background: var(--text);
+}
+
+.tour-dots .is-done {
+  background: var(--blue);
+}
+
+.tour-foot .btn {
+  min-height: 40px;
+}
+
+.tour-end {
+  background: none;
+  color: var(--muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tour-words {
+    animation: none;
+  }
+}

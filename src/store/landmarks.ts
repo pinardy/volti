@@ -19,6 +19,8 @@ export interface LandmarksSlice {
   /** Mark where a bar or letter is, or rename (with the same id) or remove (with no label) one that is marked. */
   putPlace(scoreId: string, place: Place): void;
   /** Go to a bar, a letter or a page by name. Tells whether there was anywhere to go. */
+  /** Add the places whose names the score does not have yet. */
+  addPlaces(scoreId: string, places: Place[]): void;
   goToPlace(query: string): Promise<boolean>;
   /** Cut a whole page, so turning skips it, or play it again. `quiet`: from a button that shows it and undoes it itself. */
   setPageCut(scoreId: string, page: number, cut: boolean, quiet?: boolean): void;
@@ -99,6 +101,12 @@ export const landmarksSlice: Slice<LandmarksSlice> = (set, get, { saveScore }) =
     const others = (score.places ?? []).filter((p) => p.id !== place.id);
     const label = place.label.trim();
     saveScore(scoreId, { places: label ? [...others, { ...place, label: /^([a-z])\1?$/i.test(label) ? label.toUpperCase() : label }] : others });
+  },
+
+  addPlaces(scoreId, places) {
+    const had = get().scores[scoreId]?.places ?? [];
+    const fresh = places.filter((p) => !had.some((h) => h.label === p.label));
+    if (get().scores[scoreId] && fresh.length) saveScore(scoreId, { places: [...had, ...fresh] });
   },
 
   async goToPlace(query) {

@@ -43,3 +43,5 @@
 @import './tips.css';
 /* The card about keeping Volti on the Home Screen, and how safe the library is */
 @import './install.css';
+/* The tour's card */
+@import './tour.css';

@@ -1,6 +1,7 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { usePresence } from '../presence';
 import { useStore } from '../store';
+import { startTour } from '../tour';
 import { TOOL_KEYS, type Tool } from '../types';
 import { Icon, type IconName } from './Icon';
 
@@ -160,6 +161,12 @@ export function TipsPanel() {
           </button>
         </div>
         <div className="drawer-body tips" ref={body} tabIndex={-1}>
+          <div className="tips-tour">
+            <p>Five things to try on a sample score. It takes about two minutes.</p>
+            <button className="btn btn-primary" onClick={() => void startTour()}>
+              Take the tour
+            </button>
+          </div>
           <h2 className="drawer-subhead">Reading</h2>
           <ul>
             <Tip picture="edges" how="Tap the left or right edge">
