@@ -9,10 +9,10 @@ import { pickPdfs } from '../files';
 import { checkKept, useInstallCard } from '../keeping';
 import { usePaper } from '../paper';
 import { useStore } from '../store';
-import type { LibrarySort, Score, Setlist } from '../types';
+import type { LibrarySort, LibraryView, Score, Setlist } from '../types';
 import type { OpenedBackup, RestoreMode } from '../backup';
 import { pickFile } from '../files';
-import { Icon } from './Icon';
+import { Icon, type IconName } from './Icon';
 
 function megabytes(bytes: number) {
   if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
@@ -61,6 +61,11 @@ export function RenameForm({ value, label, onSave, onCancel }: { value: string; 
 }
 
 type Sort = LibrarySort;
+
+const VIEWS: { view: LibraryView; label: string; icon: IconName }[] = [
+  { view: 'covers', label: 'Covers', icon: 'grid' },
+  { view: 'list', label: 'List', icon: 'contents' },
+];
 
 function DetailsForm({ score, onDone }: { score: Score; onDone(): void }) {
   const updateScore = useStore((s) => s.updateScore);
@@ -185,38 +190,68 @@ function ago(time: number) {
   return `${Math.floor(days / 30)} months ago`;
 }
 
-/** The covers of some scores, each opening its score, with its details form in place when editing. */
-function CoverGrid({ list }: { list: Score[] }) {
+const pagesOf = (score: Score) => `${score.pageCount} ${score.pageCount === 1 ? 'page' : 'pages'}`;
+
+/**
+ * Some scores, each opening its score, with its details form in place when editing. They show as covers
+ * in a grid, or as a list: the grid cuts a long name after three lines, the list shows every name in full.
+ */
+function ScoreList({ list }: { list: Score[] }) {
   const tabs = useStore((s) => s.tabs);
+  // Anything but a list is covers, whatever an older or a newer version stored.
+  const asList = useStore((s) => s.settings.libraryView) === 'list';
   const { openScore } = useStore.getState();
   const [editing, setEditing] = useState<string | null>(null);
-  return (
-    <ul className="covers">
-      {list.map((score) =>
-        editing === score.id ? (
-          <li key={score.id} className="cover-card is-editing">
-            <DetailsForm score={score} onDone={() => setEditing(null)} />
-          </li>
-        ) : (
-          <li key={score.id} className="cover-card">
-            <button className="cover-main" onClick={() => openScore(score.id)} aria-label={`Open ${score.name}${tabs.includes(score.id) ? ', already open' : ''}`}>
-              <Cover score={score} />
-              {tabs.includes(score.id) && <span className="cover-badge">Open</span>}
-            </button>
-            <div className="cover-meta">
-              <div className="cover-text">
-                <span className="cover-title">{score.name}</span>
-                <span className="cover-sub">{score.composer || `${score.pageCount} ${score.pageCount === 1 ? 'page' : 'pages'}`}</span>
-              </div>
-              <button className="icon-btn" aria-label={`Details of ${score.name}`} onClick={() => setEditing(score.id)}>
-                <Icon name="more" size={20} />
-              </button>
-            </div>
-          </li>
-        ),
-      )}
-    </ul>
-  );
+
+  const item = (score: Score) => {
+    const isOpen = tabs.includes(score.id);
+    const open = `Open ${score.name}${isOpen ? ', already open' : ''}`;
+    const details = (
+      <button className="icon-btn score-more" aria-label={`Details of ${score.name}`} onClick={() => setEditing(score.id)}>
+        <Icon name="more" size={20} />
+      </button>
+    );
+    if (editing === score.id) {
+      return (
+        <li key={score.id} className={asList ? 'row is-editing' : 'cover-card is-editing'}>
+          <DetailsForm score={score} onDone={() => setEditing(null)} />
+        </li>
+      );
+    }
+    if (asList) {
+      return (
+        <li key={score.id} className="row">
+          <button className="row-main score-pick" onClick={() => openScore(score.id)} aria-label={open}>
+            <Cover score={score} />
+            <span className="row-text">
+              <span className="row-title">{score.name}</span>
+              <span className="row-sub">
+                {score.composer ? `${score.composer}, ${pagesOf(score)}` : pagesOf(score)}
+                {isOpen && <span className="cover-badge">Open</span>}
+              </span>
+            </span>
+          </button>
+          {details}
+        </li>
+      );
+    }
+    return (
+      <li key={score.id} className="cover-card">
+        <button className="cover-main" onClick={() => openScore(score.id)} aria-label={open}>
+          <Cover score={score} />
+          {isOpen && <span className="cover-badge">Open</span>}
+        </button>
+        {/* A name cut after three lines shows in full when a finger is held on it, or a mouse rests on it. */}
+        <span className="cover-title" data-tip={score.name}>
+          {score.name}
+        </span>
+        <span className="cover-sub">{score.composer || pagesOf(score)}</span>
+        {details}
+      </li>
+    );
+  };
+
+  return <ul className={asList ? 'rows score-rows' : 'covers'}>{list.map(item)}</ul>;
 }
 
 const countOf = (n: number) => `${n} ${n === 1 ? 'score' : 'scores'}`;
@@ -312,7 +347,7 @@ function FolderView({
           })}
         </ul>
       ) : inside.length ? (
-        <CoverGrid list={filterScores(inside, query, sort)} />
+        <ScoreList list={filterScores(inside, query, sort)} />
       ) : (
         <p className="empty">This folder is empty. Choose Add or remove scores to put some in it. A score can be in more than one folder.</p>
       )}
@@ -342,6 +377,9 @@ function Scores({ onBackUp }: { onBackUp(): void }) {
   const [query, setQuery] = useState('');
   // Kept with the settings, so the library opens in the order it was left in.
   const sort = useStore((s) => s.settings.librarySort);
+  // So is the choice between covers and a list.
+  const view: LibraryView = useStore((s) => s.settings.libraryView) === 'list' ? 'list' : 'covers';
+  const { updateSettings } = useStore.getState();
   // The open folder, and whether it was just made (so it opens ready to fill).
   const [folder, setFolder] = useState<{ name: string; fresh: boolean } | null>(null);
   const [naming, setNaming] = useState(false);
@@ -380,12 +418,22 @@ function Scores({ onBackUp }: { onBackUp(): void }) {
           aria-label="Search scores"
         />
       </label>
-      <select value={sort} onChange={(e) => useStore.getState().updateSettings({ librarySort: e.currentTarget.value as Sort })} aria-label="Sort scores">
-        <option value="name">Title</option>
-        <option value="composer">Composer</option>
-        <option value="opened">Recently opened</option>
-        <option value="added">Recently added</option>
-      </select>
+      {/* Together, so that where the row is too narrow for all three they go below the search box as one. */}
+      <div className="search-tools">
+        <select value={sort} onChange={(e) => updateSettings({ librarySort: e.currentTarget.value as Sort })} aria-label="Sort scores">
+          <option value="name">Title</option>
+          <option value="composer">Composer</option>
+          <option value="opened">Recently opened</option>
+          <option value="added">Recently added</option>
+        </select>
+        <div className="segments segments-inline view-toggle" role="radiogroup" aria-label="Show scores as">
+          {VIEWS.map(({ view: v, label, icon }) => (
+            <button key={v} role="radio" aria-checked={view === v} aria-label={label} data-tip={label} className={view === v ? 'is-on' : ''} onClick={() => updateSettings({ libraryView: v })}>
+              <Icon name={icon} size={20} />
+            </button>
+          ))}
+        </div>
+      </div>
     </div>
   );
 
@@ -475,7 +523,7 @@ function Scores({ onBackUp }: { onBackUp(): void }) {
             </section>
           )}
           <h3 className="library-heading">All scores</h3>
-          {list.length ? <CoverGrid list={list} /> : <p className="empty">No scores match. Try fewer words.</p>}
+          {list.length ? <ScoreList list={list} /> : <p className="empty">No scores match. Try fewer words.</p>}
         </>
       )}
     </>

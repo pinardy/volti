@@ -245,6 +245,8 @@ export interface Settings {
   paletteDock: PaletteDock;
   /** The order the library lists scores in. */
   librarySort: LibrarySort;
+  /** The library shows scores as covers, or as a list with every name in full. */
+  libraryView: LibraryView;
   /** The A the tuner and the drone are tuned to, in Hz. */
   tuningA: number;
   /** The metronome counts one bar in before its pattern starts. */
@@ -254,6 +256,8 @@ export interface Settings {
 }
 
 export type LibrarySort = 'name' | 'composer' | 'opened' | 'added';
+
+export type LibraryView = 'covers' | 'list';
 
 export type PaletteDock = 'bottom' | 'left' | 'right';
 

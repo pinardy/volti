@@ -51,6 +51,12 @@ describe('putting changes onto a record', () => {
   });
   it('keeps the margins of other pages', () => expect(change({ pageCrops: { 1: { top: 1 } } }, {}, { pageCrops: { 2: { top: 2 } } })).toEqual({ pageCrops: { 1: { top: 1 }, 2: { top: 2 } } }));
   it('takes a field away', () => expect(change({ crop: 1, a: 2 }, { crop: 1 }, {})).toEqual({ a: 2 }));
+  it('adds a setting to settings stored before there was one, and keeps the others as stored', () =>
+    expect(change({ librarySort: 'added', theme: 'light' }, { librarySort: 'added', theme: 'dark', libraryView: 'covers' }, { librarySort: 'added', theme: 'dark', libraryView: 'list' })).toEqual({
+      librarySort: 'added',
+      theme: 'light',
+      libraryView: 'list',
+    }));
   it('makes, changes and removes in order, and brings nothing back', () => {
     expect(applyChanges(undefined, [{ before: null, after: { id: 'a', n: 1 } }, { before: { id: 'a', n: 1 }, after: { id: 'a', n: 2 } }])).toEqual({ id: 'a', n: 2 });
     expect(change(undefined, { id: 'a' }, { id: 'a', n: 2 })).toBeNull();
