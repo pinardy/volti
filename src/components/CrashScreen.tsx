@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { deleteValue, setValue } from '../db';
+import { failureText } from '../failure';
 
 /**
  * Shown when the app itself cannot be drawn. It leans on storage alone, never on the app's own state,
@@ -19,8 +20,8 @@ export function CrashScreen() {
         setStatus(`Backup ready: ${count} ${count === 1 ? 'score' : 'scores'}. Keep the file somewhere safe.`);
         await setValue('lastBackupAt', Date.now()).catch(() => {});
       }
-    } catch {
-      setStatus('The backup could not be made. Check that the device has free space, reload, and try again.');
+    } catch (error) {
+      setStatus(failureText(error, 'The backup could not be made. Check that the device has free space, reload, and try again.'));
     } finally {
       setBusy(false);
     }
