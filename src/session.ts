@@ -1,4 +1,4 @@
-import { getValue, setValue } from './db';
+import { deleteValue, getValue, setValue } from './db';
 
 /**
  * Which tabs are open, and the page each is at, for the next visit. The device remembers the last
@@ -31,4 +31,14 @@ export function rememberSession({ tabs, activeId, pages }: Required<Session>, ta
   }
   // Not worth a warning when it fails: next time the app opens with other tabs.
   if (tabsChanged) void setValue(KEY, { tabs, activeId } satisfies Session).catch(() => {});
+}
+
+/** Open with no scores next time, in this window too. */
+export async function forgetSession() {
+  try {
+    sessionStorage.removeItem(KEY);
+  } catch {
+    // Nothing was remembered here then.
+  }
+  await deleteValue(KEY);
 }

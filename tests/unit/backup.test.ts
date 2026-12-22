@@ -20,7 +20,7 @@ const manifest = (extra: object) => ({ app: 'volti', version: 1, scores: [], set
 
 beforeEach(async () => {
   for (const s of await db.getScores()) await db.deleteScore(s.id);
-  for (const s of await db.getSetlists()) await db.deleteSetlist(s.id);
+  for (const s of await db.getSetlists()) await db.update('setlists', s.id, () => undefined);
 });
 afterEach(() => vi.restoreAllMocks());
 

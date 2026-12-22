@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { deleteValue, setValue } from '../db';
+import { setValue } from '../db';
 import { failureText } from '../failure';
+import { forgetSession } from '../session';
 
 /**
  * Shown when the app itself cannot be drawn. It leans on storage alone, never on the app's own state,
@@ -29,7 +30,7 @@ export function CrashScreen() {
 
   /** Forget which scores were open, so the one that failed is not opened again. The scores themselves stay. */
   const toLibrary = async () => {
-    await deleteValue('session').catch(() => {});
+    await forgetSession().catch(() => {});
     location.reload();
   };
 
