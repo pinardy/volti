@@ -1,4 +1,5 @@
 import { moveItem } from '../geometry';
+import { gestureKnown, moment } from '../hints';
 import { rebase } from '../merge';
 import { pageKey } from '../turning';
 import { DEFAULT_LAYER, uid, type Item } from '../types';
@@ -28,7 +29,8 @@ export interface MarkingsSlice {
   loadItems(scoreId: string, page: number): Promise<void>;
   /** Save a page's markings. `from` is what `items` was made from, when that may not be what is on the page by now. */
   commitItems(scoreId: string, page: number, items: Item[], from?: Item[]): void;
-  undo(): void;
+  /** `by` the button on the palette, the long way round. Otherwise it was two fingers or a key. */
+  undo(by?: 'button'): void;
   redo(): void;
   setSelection(selection: Selection | null): void;
   copySelection(): void;
@@ -107,7 +109,11 @@ export const markingsSlice: Slice<MarkingsSlice> = (set, get, { keeper }) => {
       keeper.savePage(scoreId, page, before, after);
     },
 
-    undo: () => takeStep(true),
+    undo(by) {
+      takeStep(true);
+      if (by) moment('undoButton');
+      else gestureKnown('undo');
+    },
     redo: () => takeStep(false),
 
     setSelection(selection) {

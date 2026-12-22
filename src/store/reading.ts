@@ -1,5 +1,6 @@
 import { carriesOn } from '../carry';
 import { scrollBus } from '../gestures';
+import { moment } from '../hints';
 import { firstPlayed, pageKey, turned } from '../turning';
 import { layersOf, type PagePoint, type Position } from '../types';
 import type { Get, Slice } from './state';
@@ -52,6 +53,9 @@ export const readingSlice: Slice<ReadingSlice> = (set, get, { saveScore }) => ({
   turn(dir, keepBars) {
     const { activeId, scores, positions, spread, settings } = get();
     if (!activeId) return;
+    moment('turn');
+    // Going back with the bars up is a pause as well, for those who never hide them.
+    if (dir < 0 && get().barsVisible) moment('pause');
     // A mark made in passing is finished once the music moves on.
     if (!get().pendingLink) get().endQuickInk();
     if (!keepBars && settings.autoHideBars && get().barsVisible && !get().annotating && !get().pendingLink) set({ barsVisible: false });

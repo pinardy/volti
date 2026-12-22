@@ -20,6 +20,7 @@ import { NoteCard } from './components/NoteCard';
 import { PasswordDialog } from './components/PasswordDialog';
 import { SearchPanel } from './components/SearchPanel';
 import { isPdf } from './files';
+import { startHints, toastMs } from './hints';
 import { receiveFiles } from './openWith';
 import { usePresence } from './presence';
 import { takesColour, useStore } from './store';
@@ -165,9 +166,7 @@ function Toast() {
   const [expired, setExpired] = useState(0);
   useEffect(() => {
     if (!toast) return;
-    // A toast that offers an action stays long enough to be read and reached.
-    // So does a long one, such as what was left out of an import.
-    const timer = setTimeout(() => setExpired(toast.at), toast.action ? 7000 : Math.min(12_000, Math.max(2600, toast.text.length * 60)));
+    const timer = setTimeout(() => setExpired(toast.at), toastMs(toast));
     return () => clearTimeout(timer);
   }, [toast]);
   const showing = toast && toast.at > expired ? toast : null;
@@ -189,6 +188,35 @@ function Toast() {
         </span>
       )}
     </div>
+  );
+}
+
+/** One-time hints about gestures nothing on screen shows. */
+function useHints() {
+  useEffect(
+    () =>
+      startHints({
+        wanted(hint) {
+          const s = useStore.getState();
+          // Two fingers and a press and hold are for a touch screen. Flags made before there were hints show the gesture is known.
+          if ((hint === 'undo' || hint === 'flag') && !navigator.maxTouchPoints) return false;
+          if (hint === 'flag' && Object.values(s.scores).some((score) => score.flags?.length)) return false;
+          return !s.hintsSeen.includes(hint);
+        },
+        free(hint) {
+          const s = useStore.getState();
+          if (s.locked || !s.activeId || !s.gestureHintSeen || s.panel || s.toolsOpen || s.openNote || s.pendingLink || s.importing || s.passwordAsk) return false;
+          // About reading, so not while marking. And with the bars gone again, the music goes on.
+          if ((hint === 'flag' || hint === 'loupe') && s.annotating) return false;
+          if (hint === 'flag' && !s.barsVisible) return false;
+          if (document.activeElement?.closest('input:not([type="range"]), textarea, select')) return false;
+          // No message is cut short, least of all one that offers Undo.
+          return !s.toast || Date.now() - s.toast.at >= toastMs(s.toast);
+        },
+        show: (text) => useStore.getState().showToast(text),
+        remember: (hint) => useStore.getState().rememberHint(hint),
+      }),
+    [],
   );
 }
 
@@ -258,6 +286,7 @@ export default function App() {
   const tools = usePresence(toolsOpen);
   const toolsBusy = useStore((s) => s.toolsBusy);
   useTheme();
+  useHints();
   const pendingLink = useStore((s) => s.pendingLink);
   const locked = useStore((s) => s.locked);
   const rev = useStore((s) => (s.activeId ? (s.scores[s.activeId]?.rev ?? 0) : 0));
@@ -285,6 +314,8 @@ export default function App() {
         e.preventDefault();
         return;
       }
+      // While the tips are read, the arrow and page keys scroll them.
+      if (s.panel === 'tips' && e.key !== 'Escape' && e.key !== '?') return;
       const mod = e.ctrlKey || e.metaKey;
       if (s.annotating && mod && !e.shiftKey && ['c', 'v', 'd'].includes(e.key.toLowerCase())) {
         e.preventDefault();
@@ -357,6 +388,9 @@ export default function App() {
           break;
         case '[':
           s.stepTab(-1);
+          break;
+        case '?':
+          if (!s.panel || s.panel === 'tips') s.setPanel(s.panel ? null : 'tips');
           break;
         case 'Escape':
           if (s.selection) s.setSelection(null);

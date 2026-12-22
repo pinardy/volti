@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from 'react';
 import { gestures, underBars } from '../gestures';
+import { moment } from '../hints';
 import { drawAhead, type PageSpec } from '../pageCache';
 import { pageSize } from '../pdf';
 import { usePaper } from '../paper';
@@ -260,6 +261,7 @@ function PagedViewer({ scoreId }: { scoreId: string }) {
   /** The page has come to rest: draw it sharp for the new zoom and show or hide Fit page. */
   const commit = (v: View) => {
     paint(v);
+    if (v.zoom > 1 && !savedViews.has(scoreId) && !useStore.getState().annotating) moment('zoom');
     if (v.zoom > 1) savedViews.set(scoreId, v);
     else savedViews.delete(scoreId);
     moving(false);
