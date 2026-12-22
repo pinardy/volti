@@ -36,12 +36,12 @@ export interface ReadingSlice {
   goBack(): void;
   /** Take the offer to go back away. */
   dropWayBack(): void;
-  /** Turn the page. Hides the bars when that setting is on, unless `keepBars` (a turn made from the bars themselves). */
-  turn(dir: 1 | -1, keepBars?: boolean): void;
+  /** Turn the page. Hides the bars when that setting is on, unless `keepBars` (a turn made from the bars themselves). `held` is a key or pedal kept down, repeating. */
+  turn(dir: 1 | -1, keepBars?: boolean, held?: boolean): void;
   /** A turn past the end of the score that was answered with the name of the next one: another the same way goes there. For this visit only, and only while that page is up. */
   offered: PastEnd | null;
   /** Carry on into the neighbouring tab (at the end or start of a score). The first turn there only says what comes next, the second goes. */
-  continueTab(dir: 1 | -1): void;
+  continueTab(dir: 1 | -1, held?: boolean): void;
   setSpread(spread: boolean): void;
   /** Go to a page and point out a spot on it. */
   showSpot(scoreId: string, spot: PagePoint & { box?: { w: number; h: number } }): void;
@@ -93,7 +93,7 @@ export const readingSlice: Slice<ReadingSlice> = (set, get, { saveScore }) => ({
     if (get().wayBack) set({ wayBack: null });
   },
 
-  turn(dir, keepBars) {
+  turn(dir, keepBars, held) {
     const { activeId, scores, positions, spread, settings } = get();
     if (!activeId) return;
     // Turning the other way is no answer to an offer to carry on, even where it leaves the page as it is (in the scrolling layout, or a score of one page).
@@ -104,17 +104,18 @@ export const readingSlice: Slice<ReadingSlice> = (set, get, { saveScore }) => ({
     // A mark made in passing is finished once the music moves on.
     if (!get().pendingLink) get().endQuickInk();
     if (!keepBars && settings.autoHideBars && get().barsVisible && !get().annotating && !get().pendingLink) set({ barsVisible: false });
-    if (settings.layout === 'scroll') return scrollBus.emit(dir);
+    if (settings.layout === 'scroll') return scrollBus.emit(dir, held);
     const to = turned(positions[activeId] ?? { page: 1, half: false }, dir, scores[activeId].pageCount, spread, settings.halfTurns, scores[activeId].cutPages, carriedIn(get, activeId));
     if (to) return get().setPosition(activeId, to);
 
     // At the first or last page: carry on into the neighbouring tab.
-    get().continueTab(dir);
+    get().continueTab(dir, held);
   },
 
-  continueTab(dir) {
+  continueTab(dir, held) {
     const { activeId, scores, settings } = get();
-    if (!activeId || !settings.continueTabs) return;
+    // A key or pedal kept down runs to the end of the piece and stops there: it is no answer to the question of what comes next.
+    if (!activeId || !settings.continueTabs || held) return;
     const next = scoreBeyond(activeId, dir, get().tabs, get().run);
     if (!next) return;
     const name = next.again ? `${scores[next.id].name} (again)` : scores[next.id].name;

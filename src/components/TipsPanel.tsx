@@ -189,6 +189,12 @@ export function TipsPanel() {
             <Tip picture={{ icon: 'grid' }} how="Tap the page number">
               See all pages at once
             </Tip>
+            <Tip picture={{ icon: 'back' }} how="After going somewhere, tap Back to page…">
+              Return to where you were
+            </Tip>
+            <Tip picture={{ icon: 'right' }} how="Turn on twice at the end">
+              Carry on into the next open score
+            </Tip>
             <Tip picture="tab" how="Hold a tab, then drag it">
               Put the open scores in another order
             </Tip>

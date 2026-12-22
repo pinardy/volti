@@ -55,6 +55,21 @@ test('a second tap straight after the first is the same tap landing twice, and s
   await onPage(page, '1');
 });
 
+test('a key or pedal kept down stops at the end of the piece', async ({ page }) => {
+  await page.keyboard.down('ArrowRight');
+  await expect(toast(page)).toHaveText(END);
+  // Kept down, the key repeats: long after the first turn, those are still not a second one.
+  for (let n = 0; n < 3; n++) {
+    await wait(page);
+    await page.keyboard.down('ArrowRight');
+  }
+  await expect(tab(page)).toHaveText('Brahms');
+  await onPage(page, '2');
+  await page.keyboard.up('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  await expect(tab(page)).toHaveText('Dvořák');
+});
+
 test('the offer to carry on runs out, and the next turn says it again', async ({ page }) => {
   await page.clock.pauseAt(Date.now() + 60_000);
   await page.keyboard.press('ArrowRight');

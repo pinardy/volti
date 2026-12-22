@@ -285,11 +285,11 @@ export function ScrollViewer({ scoreId }: { scoreId: string }) {
   // Page-turn keys, pedals, edge taps and head turns move a screen at a time.
   useEffect(
     () =>
-      scrollBus.on((dir) => {
+      scrollBus.on((dir, held) => {
         const el = ref.current;
         if (!el) return;
         const atEnd = dir === 1 ? el.scrollTop + el.clientHeight >= el.scrollHeight - 2 : el.scrollTop <= 1;
-        if (atEnd) useStore.getState().continueTab(dir);
+        if (atEnd) useStore.getState().continueTab(dir, held);
         else el.scrollBy({ top: dir * el.clientHeight * 0.85, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
       }),
     [],

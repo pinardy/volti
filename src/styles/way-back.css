@@ -81,6 +81,14 @@
   }
 }
 
+/* With the practice tools open on a narrow screen, the message is above their card, where the button is too: it goes above the button. */
+@media (max-width: 719.98px) {
+  .app:has(.tools-card:not([hidden])):has(.way-back) .toast,
+  .app:has(.tools-card:not([hidden])):has(.way-back):has(.tour-card.is-low) .toast {
+    bottom: calc(var(--tools-bottom) + var(--tools-height, 0px) + 66px);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .way-back {
     animation: fade-in 0.12s ease;

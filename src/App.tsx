@@ -348,8 +348,8 @@ export default function App() {
       const s = useStore.getState();
       if (s.locked) {
         // Locked: pedals and arrow keys still turn pages; nothing else does anything.
-        if (['ArrowRight', 'ArrowDown', 'PageDown', ' '].includes(e.key)) s.turn(1);
-        else if (['ArrowLeft', 'ArrowUp', 'PageUp'].includes(e.key)) s.turn(-1);
+        if (['ArrowRight', 'ArrowDown', 'PageDown', ' '].includes(e.key)) s.turn(1, false, e.repeat);
+        else if (['ArrowLeft', 'ArrowUp', 'PageUp'].includes(e.key)) s.turn(-1, false, e.repeat);
         else return;
         e.preventDefault();
         return;
@@ -408,14 +408,14 @@ export default function App() {
         case 'ArrowDown':
         case 'PageDown':
           e.preventDefault();
-          s.turn(1);
+          s.turn(1, false, e.repeat);
           break;
         case 'ArrowLeft':
         case 'ArrowUp':
         case 'PageUp':
         case 'Backspace':
           e.preventDefault();
-          s.turn(-1);
+          s.turn(-1, false, e.repeat);
           break;
         case 'Home':
           s.goTo(1);

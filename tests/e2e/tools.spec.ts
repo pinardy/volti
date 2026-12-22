@@ -50,5 +50,21 @@ for (const [name, viewport, spot] of SCREENS) {
       expect(await overlap(message(page), card(page)), 'with the bars hidden').toBe(0);
       await card(page).getByRole('button', { name: 'Start' }).click({ trial: true });
     });
+
+    test('with the way back on offer as well, the message, the button and the tools keep clear of each other', async ({ page }) => {
+      await openScore(page);
+      await page.getByRole('button', { name: 'Metronome and tuner' }).click();
+      await expect(card(page)).toBeVisible();
+      await page.keyboard.press('End');
+      const back = page.getByRole('button', { name: 'Back to page 1' });
+      await expect(back).toBeVisible();
+      await page.getByRole('button', { name: /Performance lock/ }).click();
+      await expect(message(page)).toContainText('Press and hold the lock');
+      await expect(message(page)).toBeInViewport({ ratio: 1 });
+      await expect(back).toBeInViewport({ ratio: 1 });
+      expect(await overlap(message(page), back), 'message and button').toBe(0);
+      expect(await overlap(message(page), card(page)), 'message and tools').toBe(0);
+      expect(await overlap(back, card(page)), 'button and tools').toBe(0);
+    });
   });
 }
