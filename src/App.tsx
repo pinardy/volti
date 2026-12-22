@@ -16,6 +16,7 @@ import { Viewer } from './components/Viewer';
 import { TipsPanel } from './components/TipsPanel';
 import { useBackCloses } from './back';
 import { TourCard } from './components/TourCard';
+import { WayBack } from './components/WayBack';
 import { Welcome } from './components/Welcome';
 import { Loupe } from './components/Loupe';
 import { NoteCard } from './components/NoteCard';
@@ -505,6 +506,7 @@ export default function App() {
         <FaceTurns />
         <GestureHint />
         <TourCard />
+        <WayBack />
         {annotating && activeId && !lockOn && <AnnotatePalette />}
         <PaletteHandle />
         <Loupe />

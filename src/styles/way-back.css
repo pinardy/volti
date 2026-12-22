@@ -1,0 +1,88 @@
+/* ---- The way back after a jump ----
+   A small button in the bottom-left corner of the stage, above the bottom bar. Whatever else wants
+   that corner was there first: the button sits above it or beside it, and a message sits above the button. */
+.app {
+  /* How far above the bottom of the stage the button sits, and how much higher still for the beat of the metronome. */
+  --way-back: 12px;
+  --way-back-beat: 0px;
+}
+
+.bars-off {
+  --way-back: max(12px, env(safe-area-inset-bottom));
+}
+
+/* On a phone the controls of the scrolling layout reach into the corner. */
+@media (max-width: 480px) {
+  .app:has(.scroller) {
+    --way-back: 74px;
+  }
+
+  .bars-off:has(.scroller) {
+    --way-back: calc(62px + max(12px, env(safe-area-inset-bottom)));
+  }
+}
+
+/* A palette along the bottom edge has that strip of the screen, with the options of the tool in hand above it.
+   How high they stand together is measured (see WayBack.tsx). Until it is, this is the palette alone. */
+.app:has(.palette-bottom) {
+  --way-back: calc(18px + var(--palette-height, 62px));
+}
+
+.bars-off:has(.palette-bottom) {
+  --way-back: calc(8px + max(10px, env(safe-area-inset-bottom)) + var(--palette-height, 62px));
+}
+
+.app:has(.beat-strip) {
+  --way-back-beat: 54px;
+}
+
+.way-back {
+  position: absolute;
+  bottom: calc(var(--way-back) + var(--way-back-beat) + var(--over-bottom));
+  left: max(12px, env(safe-area-inset-left));
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 42px;
+  padding: 0 14px 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 21px;
+  background: var(--bar-2);
+  font-size: 14px;
+  font-weight: 550;
+  white-space: nowrap;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
+  animation: rise-in 0.2s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+
+.way-back:active {
+  background: var(--bar-3);
+}
+
+/* A palette at the left edge has the corner: the button sits beside it. */
+.palette-left .way-back {
+  left: calc(66px + max(10px, env(safe-area-inset-left)));
+}
+
+/* The card of the practice tools is in this corner as well, and its height is measured too. */
+.app:has(.tools-card:not([hidden])) .way-back {
+  bottom: calc(var(--way-back) + var(--tools-card-height, 0px) + 10px + var(--over-bottom));
+}
+
+/* On all but a wide screen a message would lie across the button, so it goes above the button instead. */
+@media (max-width: 1040px) {
+  .bars-off:has(.way-back) .toast {
+    bottom: max(72px + env(safe-area-inset-bottom), var(--way-back) + var(--way-back-beat) + 54px);
+  }
+
+  .app:not(.bars-off):has(.way-back) .toast {
+    bottom: calc(47px + max(2px, env(safe-area-inset-bottom)) + var(--way-back) + var(--way-back-beat) + 54px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .way-back {
+    animation: fade-in 0.12s ease;
+  }
+}

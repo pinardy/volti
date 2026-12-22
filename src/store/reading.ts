@@ -3,6 +3,7 @@ import { scrollBus } from '../gestures';
 import { moment } from '../hints';
 import { firstPlayed, OFFER_MS, pageKey, pastEnd, scoreBeyond, turned, type PastEnd } from '../turning';
 import { layersOf, type PagePoint, type Position } from '../types';
+import { afterJump, type WayBack } from '../wayBack';
 import type { Get, Set, Slice } from './state';
 
 /** Tells whether the last bars of a page are carried over to the next, for a score's pages whose markings are loaded (those on screen and next to them). */
@@ -25,8 +26,16 @@ export interface ReadingSlice {
   /** A spot on the page to point out for a moment: where a jump landed, or the words that were searched for (`box`). */
   flash: (PagePoint & { scoreId: string; at: number; box?: { w: number; h: number } }) | null;
 
+  /** After a jump: where the reader was, while going back there is on offer. For this visit only. When it is over is in the store's index. */
+  wayBack: WayBack | null;
+
   setPosition(scoreId: string, position: Position): void;
+  /** Jump to a page of the score on screen. For a page turn there is `turn`. */
   goTo(page: number): void;
+  /** Return to where the reader was before jumping. */
+  goBack(): void;
+  /** Take the offer to go back away. */
+  dropWayBack(): void;
   /** Turn the page. Hides the bars when that setting is on, unless `keepBars` (a turn made from the bars themselves). */
   turn(dir: 1 | -1, keepBars?: boolean): void;
   /** A turn past the end of the score that was answered with the name of the next one: another the same way goes there. For this visit only, and only while that page is up. */
@@ -38,11 +47,23 @@ export interface ReadingSlice {
   showSpot(scoreId: string, spot: PagePoint & { box?: { w: number; h: number } }): void;
 }
 
+/** Go somewhere that is not a page turn away, and keep the way back to where the reader was. */
+function jump(set: Set, get: Get, scoreId: string, page: number) {
+  const before = get();
+  const was = before.positions[scoreId] ?? { page: 1, half: false };
+  before.setPosition(scoreId, { page, half: false });
+  const { scores, positions, spread } = get();
+  // A score that is not on screen has no reader to bring back. Locked for a performance, a jump link is part of the piece.
+  if (before.activeId !== scoreId || before.locked || !scores[scoreId]) return;
+  set({ wayBack: afterJump(before.wayBack, scoreId, scores[scoreId].rev ?? 0, was, positions[scoreId], spread) });
+}
+
 export const readingSlice: Slice<ReadingSlice> = (set, get, { saveScore }) => ({
   positions: {},
   spread: false,
   flash: null,
   offered: null,
+  wayBack: null,
 
   setPosition(scoreId, position) {
     const score = get().scores[scoreId];
@@ -56,7 +77,20 @@ export const readingSlice: Slice<ReadingSlice> = (set, get, { saveScore }) => ({
 
   goTo(page) {
     const { activeId } = get();
-    if (activeId) get().setPosition(activeId, { page, half: false });
+    if (activeId) jump(set, get, activeId, page);
+  },
+
+  goBack() {
+    const way = get().wayBack;
+    if (!way) return;
+    set({ wayBack: null });
+    const { settings, spread } = get();
+    // Half a page on, as it was, only where pages still turn by halves.
+    get().setPosition(way.scoreId, { page: way.from.page, half: way.from.half && settings.halfTurns && settings.layout === 'pages' && !spread });
+  },
+
+  dropWayBack() {
+    if (get().wayBack) set({ wayBack: null });
   },
 
   turn(dir, keepBars) {
@@ -107,7 +141,7 @@ export const readingSlice: Slice<ReadingSlice> = (set, get, { saveScore }) => ({
   },
 
   showSpot(scoreId, spot) {
-    get().setPosition(scoreId, { page: spot.page, half: false });
+    jump(set, get, scoreId, spot.page);
     // Bars that lie over the page would cover words found near its top or bottom.
     if (spot.box && get().settings.autoHideBars) set({ barsVisible: false });
     const at = Date.now();
