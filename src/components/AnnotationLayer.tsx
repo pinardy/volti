@@ -1,8 +1,8 @@
 import { memo, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { gestures } from '../gestures';
-import { bounds, eraseFromStroke, hits, textWidth, inkOutline, itemsInLasso, pathD, polygonD, polylineD, shapePoints, unionBounds, type Box } from '../geometry';
+import { bounds, eraseFromStroke, hits, textWidth, recogniseShape, stretchShape, type Recognised, inkOutline, itemsInLasso, pathD, polygonD, polylineD, shapePoints, unionBounds, type Box } from '../geometry';
 import { loadDoc } from '../pdf';
-import { ERASER_RADII, HIGHLIGHT_WIDTHS, MEDIUM, PEN_WIDTHS, STAMP_SIZES, TEXT_SIZES, moveItem, pageKey, scaleItem, useStore } from '../store';
+import { ERASER_RADII, HIGHLIGHT_WIDTHS, MEDIUM, NOTE_SIZE, PEN_WIDTHS, STAMP_SIZES, TEXT_SIZES, moveItem, pageKey, scaleItem, useStore } from '../store';
 import { DEFAULT_LAYER, layerOf, layersOf, scaleMarks, uid, type ImageItem, type Item, type JumpLink, type StrokeItem } from '../types';
 import { Icon } from './Icon';
 import { ItemView, isHighlight } from './Ink';
@@ -11,8 +11,8 @@ const NO_ITEMS: Item[] = [];
 const NO_LINKS: JumpLink[] = [];
 
 type Gesture =
-  /** still: where the pointer last came to rest, on screen. ruled: held still at the end of a line, which made it straight. */
-  | { kind: 'draw'; pointerId: number; points: number[]; pressure: number[] | null; width: number; still: { x: number; y: number }; ruled: boolean }
+  /** still: where the pointer last came to rest, on screen. snap: held still at the end of a shape, which made it a clean one; x and y are where the pen was then. */
+  | { kind: 'draw'; pointerId: number; points: number[]; pressure: number[] | null; width: number; still: { x: number; y: number }; snap: { shape: Recognised; x: number; y: number } | null }
   /** byButton: started by holding the stylus side button, so letting go of it goes back to drawing. */
   | { kind: 'erase'; pointerId: number; part: boolean; working: Item[]; changed: boolean; byButton: boolean }
   | { kind: 'shape'; pointerId: number; x0: number; y0: number; points: number[] }
@@ -39,7 +39,7 @@ interface Props {
   cssScale: number;
 }
 
-/** Holding the pen still this long at the end of a line rules it straight. */
+/** Holding the pen still this long at the end of a line, arrow, box or circle makes it a clean one. */
 const HOLD_MS = 600;
 /** Holding the pen still this long on a marking, before drawing anything, picks it up to move it. */
 const GRAB_MS = 450;
@@ -61,6 +61,34 @@ async function snipPage(scoreId: string, page: number, box: Box): Promise<string
   const url = canvas.toDataURL('image/png');
   canvas.width = canvas.height = 0;
   return url;
+}
+
+/** What the tool in hand would leave on the page, drawn around (0, 0): a dot as wide as the line, the stamp itself, or the eraser's reach. */
+function HoverMark({ markScale }: { markScale: number }) {
+  const tool = useStore((s) => (s.penErasing ? 'eraser' : s.tool));
+  const sizes = useStore((s) => s.sizes);
+  const opacities = useStore((s) => s.opacities);
+  const inkColor = useStore((s) => s.inkColor);
+  const highlightColor = useStore((s) => s.highlightColor);
+  const stampKind = useStore((s) => s.stampKind);
+  const customStamps = useStore((s) => s.customStamps);
+  const part = useStore((s) => s.eraserMode === 'part');
+  if (tool === 'pen' || tool === 'shape') return <circle r={PEN_WIDTHS[sizes[tool]] / 2} fill={inkColor} opacity={opacities[tool]} />;
+  if (tool === 'highlighter') return <circle r={HIGHLIGHT_WIDTHS[sizes.highlighter] / 2} fill={highlightColor} opacity={0.55 * opacities.highlighter} />;
+  if (tool === 'eraser') return <circle className="eraser-reach" r={ERASER_RADII[sizes.eraser] * (part ? 2 / 3 : 1)} />;
+  if (tool === 'note') return <g opacity={0.6}><ItemView item={{ id: 'hover', type: 'note', x: 0, y: 0, size: NOTE_SIZE * markScale, text: '' }} /></g>;
+  if (tool !== 'stamp') return null;
+  const size = STAMP_SIZES[sizes.stamp] * markScale;
+  const custom = customStamps.find((c) => `custom:${c.id}` === stampKind);
+  return (
+    <g opacity={0.5}>
+      {custom ? (
+        custom.items.map((i) => <ItemView key={i.id} item={scaleItem(i, size / STAMP_SIZES[MEDIUM], 0, 0)} />)
+      ) : (
+        <ItemView item={{ id: 'hover', type: 'stamp', kind: stampKind, x: 0, y: 0, size, color: inkColor }} />
+      )}
+    </g>
+  );
 }
 
 export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt, cssScale }: Props) {
@@ -101,9 +129,9 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
   /** A touch that stylus-only mode kept away from the ink. */
   const blockedTouch = useRef<number | null>(null);
 
-  const [live, setLive] = useState<{ tool: 'pen' | 'highlighter'; color: string; width: number; filled: boolean; d: string } | null>(null);
+  const [live, setLive] = useState<{ tool: 'pen' | 'highlighter'; color: string; width: number; opacity: number; filled: boolean; d: string } | null>(null);
   const [working, setWorking] = useState<Item[] | null>(null);
-  const [overlay, setOverlay] = useState<{ kind: 'shape' | 'lasso' | 'snip'; d: string; color?: string; width?: number } | null>(null);
+  const [overlay, setOverlay] = useState<{ kind: 'shape' | 'lasso' | 'snip'; d: string; color?: string; width?: number; opacity?: number } | null>(null);
   /** Where the eraser is and how far it reaches, in page points, while erasing. */
   const [reach, setReach] = useState<{ x: number; y: number; r: number } | null>(null);
   const [transform, setTransform] = useState<{ ids: string[]; dx: number; dy: number; k: number; box?: Box } | null>(null);
@@ -148,37 +176,28 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
       tool,
       color: highlighter ? s.highlightColor : s.inkColor,
       width,
+      opacity: s.opacities[tool],
       filled: pressured,
       d: '',
     });
-    return { kind: 'draw', pointerId: e.pointerId, points: [p.x, p.y], pressure: pressured ? [Math.max(0.05, e.pressure || 0.5)] : null, width, still: { x: e.clientX, y: e.clientY }, ruled: false };
+    return { kind: 'draw', pointerId: e.pointerId, points: [p.x, p.y], pressure: pressured ? [Math.max(0.05, e.pressure || 0.5)] : null, width, still: { x: e.clientX, y: e.clientY }, snap: null };
   };
 
   /**
-   * Draw a line, hold still, and it is ruled straight: a bar line, a bracket or a highlighted bar without
-   * changing tool. Only a line that was already close to straight, so a slur or a circle is left as drawn.
-   * From then on the stroke follows the pen like a ruler, until it lifts.
+   * Draw a line, an arrow, a box or a circle, hold still, and it becomes a clean one without changing tool.
+   * Only a stroke that is clearly one of these, so a slur or a letter is left as drawn. From then on the
+   * pen moves the end of the line or arrow, or sizes the box or circle, until it lifts.
    */
   const holdTimer = useRef(0);
-  const rule = (g: Extract<Gesture, { kind: 'draw' }>) => {
-    if (gesture.current !== g || g.ruled || !svgRef.current) return;
-    const pts = g.points;
-    const n = pts.length;
-    const perPx = pt.w / svgRef.current.getBoundingClientRect().width;
-    const dx = pts[n - 2] - pts[0];
-    const dy = pts[n - 1] - pts[1];
-    const chord = Math.hypot(dx, dy);
-    if (n < 6 || chord < 24 * perPx) return;
-    let bow = 0;
-    let travelled = 0;
-    for (let i = 2; i < n; i += 2) {
-      bow = Math.max(bow, Math.abs((pts[i] - pts[0]) * dy - (pts[i + 1] - pts[1]) * dx) / chord);
-      travelled += Math.hypot(pts[i] - pts[i - 2], pts[i + 1] - pts[i - 1]);
-    }
-    if (bow > Math.max(3 * perPx, chord * 0.07) || travelled > chord * 1.2) return;
-    g.ruled = true;
+  const tidy = (g: Extract<Gesture, { kind: 'draw' }>) => {
+    if (gesture.current !== g || g.snap || !svgRef.current) return;
+    const shape = recogniseShape(g.points, pt.w / svgRef.current.getBoundingClientRect().width);
+    if (!shape) return;
+    const x = g.points[g.points.length - 2];
+    const y = g.points[g.points.length - 1];
+    g.snap = { shape, x, y };
     g.pressure = null;
-    g.points = shapePoints('line', pts[0], pts[1], pts[n - 2], pts[n - 1]);
+    g.points = stretchShape(shape, x, y, x, y);
     setLive((now) => now && { ...now, filled: false, d: polylineD(g.points) });
   };
   useEffect(() => () => window.clearTimeout(holdTimer.current), []);
@@ -190,7 +209,7 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
    */
   const grabTimer = useRef(0);
   const grab = (g: Extract<Gesture, { kind: 'draw' }>) => {
-    if (gesture.current !== g || g.ruled || !svgRef.current) return;
+    if (gesture.current !== g || g.snap || !svgRef.current) return;
     const perPx = pt.w / svgRef.current.getBoundingClientRect().width;
     const [x0, y0] = g.points;
     for (let i = 2; i < g.points.length; i += 2) if (Math.hypot(g.points[i] - x0, g.points[i + 1] - y0) > 4 * perPx) return;
@@ -210,7 +229,7 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
     liveFrame.current = 0;
     const g = gesture.current;
     if (g?.kind !== 'draw') return;
-    liveRef.current?.setAttribute('d', g.ruled ? polylineD(g.points) : g.pressure ? polygonD(inkOutline(g.points, g.pressure, g.width)) : pathD(g.points));
+    liveRef.current?.setAttribute('d', g.snap ? polylineD(g.points) : g.pressure ? polygonD(inkOutline(g.points, g.pressure, g.width)) : pathD(g.points));
   };
   useEffect(() => () => cancelAnimationFrame(liveFrame.current), []);
 
@@ -224,7 +243,7 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
   const finishDraw = (g: Extract<Gesture, { kind: 'draw' }>) => {
     if (!live) return;
     const round = (n: number) => Math.round(n * 100) / 100;
-    const stroke: StrokeItem = tag({ id: uid(), type: 'stroke', tool: live.tool, color: live.color, width: live.width, points: g.points.map(round), ...(g.ruled ? { straight: true } : {}) });
+    const stroke: StrokeItem = tag({ id: uid(), type: 'stroke', tool: live.tool, color: live.color, width: live.width, points: g.points.map(round), ...(g.snap ? { straight: true } : {}), ...(live.opacity < 1 ? { opacity: live.opacity } : {}) });
     // Keep pressure only when it actually varied (some styluses report a constant value).
     if (g.pressure && Math.max(...g.pressure) - Math.min(...g.pressure) > 0.04) stroke.pressure = g.pressure.map(round);
     commit([...itemsRef.current, stroke]);
@@ -247,6 +266,17 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
   const linkAt = (p: { x: number; y: number; perPx: number }) => {
     const reach = Math.max(16, 22 * p.perPx);
     return linksRef.current.find((link) => link.from.page === page && Math.hypot(p.x - link.from.x, p.y - link.from.y) <= reach);
+  };
+
+  const noteAt = (p: { x: number; y: number; perPx: number }) => [...itemsRef.current].reverse().find((item) => item.type === 'note' && hits(item, p.x, p.y, 8 * p.perPx));
+
+  /** Unfold a note, or start a new one at this spot. Its card (NoteCard) hangs from the icon. */
+  const openNote = (p: { x: number; y: number }, id: string | null) => {
+    const item = id ? itemsRef.current.find((i) => i.id === id) : undefined;
+    const b = item ? bounds(item) : { x0: p.x - NOTE_SIZE / 2, y0: p.y - NOTE_SIZE / 2, x1: p.x + NOTE_SIZE / 2, y1: p.y + NOTE_SIZE / 2 };
+    const rect = svgRef.current!.getBoundingClientRect();
+    const k = rect.width / pt.w;
+    useStore.getState().setOpenNote({ scoreId, page, id, x: p.x, y: p.y, anchor: { left: rect.left + b.x0 * k, top: rect.top + b.y0 * k, right: rect.left + b.x1 * k, bottom: rect.top + b.y1 * k } });
   };
 
   const eraseAt = (g: Extract<Gesture, { kind: 'erase' }>, e: { clientX: number; clientY: number }) => {
@@ -292,7 +322,16 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
       else s.followLink(scoreId, link);
       return true;
     }
+    const note = noteAt(p);
+    if (note && !s.locked && (!s.annotating || s.tool === 'note')) {
+      openNote(p, note.id);
+      return true;
+    }
     if (!s.annotating) return false;
+    if (s.tool === 'note') {
+      openNote(p, null);
+      return true;
+    }
     if (s.tool === 'select') {
       const hit = [...itemsRef.current].reverse().find((item) => hits(item, p.x, p.y, 5 * p.perPx));
       s.setSelection(hit ? { scoreId, page, ids: [hit.id] } : null);
@@ -355,10 +394,11 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
   };
 
   const onPointerDown = (e: ReactPointerEvent<SVGSVGElement>) => {
+    setHovering(false);
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     let s = useStore.getState();
-    // A stylus on the page starts marking it straight away. Jump links are still followed with a tap.
-    if (e.pointerType === 'pen' && !s.annotating && s.settings.penStarts && !s.locked && !s.pendingLink && !linkAt(toPage(e))) {
+    // A stylus on the page starts marking it straight away. Jump links and notes still open with a tap.
+    if (e.pointerType === 'pen' && !s.annotating && s.settings.penStarts && !s.locked && !s.pendingLink && !linkAt(toPage(e)) && !noteAt(toPage(e))) {
       s.startQuickInk();
       s = useStore.getState();
     }
@@ -414,8 +454,8 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
           started = { kind: 'move', pointerId: e.pointerId, ids: [hit.id], x0: p.x, y0: p.y, dx: 0, dy: 0 };
         } else started = { kind: 'lasso', pointerId: e.pointerId, points: [p.x, p.y] };
       }
-    } else if (tool === 'text' || tool === 'stamp') {
-      // Text and stamps can be dragged with their own tool.
+    } else if (tool === 'text' || tool === 'stamp' || tool === 'note') {
+      // Text, stamps and notes can be dragged with their own tool.
       const hit = [...itemsRef.current].reverse().find((item) => item.type === tool && hits(item, p.x, p.y, 6 * p.perPx));
       if (hit) started = { kind: 'move', pointerId: e.pointerId, ids: [hit.id], x0: p.x, y0: p.y, dx: 0, dy: 0 };
     }
@@ -428,7 +468,26 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
     }
   };
 
+  // What the tool would do, shown under a stylus (or the mouse) that hovers over the page before it touches.
+  const [hovering, setHovering] = useState(false);
+  const hoverRef = useRef<SVGGElement>(null);
+  const hoverAt = useRef('');
+  const hover = (e: ReactPointerEvent<SVGSVGElement>) => {
+    const s = useStore.getState();
+    const ready = !s.pendingLink && !s.locked && !editor && (s.annotating || (e.pointerType === 'pen' && s.settings.penStarts));
+    const erasing = penEraserButton(e);
+    if (e.pointerType === 'touch' || (e.buttons !== 0 && !erasing) || gesture.current || !ready) return setHovering(false);
+    const p = toPage(e);
+    // Over a marking that would be moved or opened instead, there is nothing to place.
+    const taken = !erasing && ((s.tool === 'stamp' && itemsRef.current.some((i) => i.type === 'stamp' && hits(i, p.x, p.y, 6 * p.perPx))) || (s.tool !== 'eraser' && !!noteAt(p)));
+    // Moved directly rather than through React: this runs for every report of the stylus. The eraser's reach is in screen pixels.
+    hoverAt.current = `translate(${p.x} ${p.y})${erasing || s.tool === 'eraser' ? ` scale(${p.perPx})` : ''}`;
+    hoverRef.current?.setAttribute('transform', hoverAt.current);
+    setHovering(!taken);
+  };
+
   const onPointerMove = (e: ReactPointerEvent<SVGSVGElement>) => {
+    hover(e);
     // Also while the pen hovers, so the toolbar shows the eraser as soon as the button is pressed.
     if (e.pointerType === 'pen' && annotating) syncPenErasing(penEraserButton(e));
     const g = gesture.current;
@@ -459,9 +518,8 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
       const rect = svgRef.current!.getBoundingClientRect();
       const kx = pt.w / rect.width;
       const ky = pt.h / rect.height;
-      if (g.ruled) {
-        // A ruled line keeps its start and follows the pen with its end.
-        g.points = shapePoints('line', g.points[0], g.points[1], (e.clientX - rect.left) * kx, (e.clientY - rect.top) * ky);
+      if (g.snap) {
+        g.points = stretchShape(g.snap.shape, g.snap.x, g.snap.y, (e.clientX - rect.left) * kx, (e.clientY - rect.top) * ky);
       } else {
         for (const ev of events.length ? events : [e.nativeEvent]) {
           const x = (ev.clientX - rect.left) * kx;
@@ -476,7 +534,7 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
         if (Math.hypot(e.clientX - g.still.x, e.clientY - g.still.y) > 3) {
           g.still = { x: e.clientX, y: e.clientY };
           window.clearTimeout(holdTimer.current);
-          holdTimer.current = window.setTimeout(() => rule(g), HOLD_MS);
+          holdTimer.current = window.setTimeout(() => tidy(g), HOLD_MS);
         }
       }
       liveFrame.current ||= requestAnimationFrame(paintLive);
@@ -487,7 +545,7 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
     const s = useStore.getState();
     if (g.kind === 'shape') {
       g.points = shapePoints(s.shapeKind, g.x0, g.y0, p.x, p.y);
-      setOverlay({ kind: 'shape', d: polylineD(g.points), color: s.inkColor, width: PEN_WIDTHS[s.sizes.shape] });
+      setOverlay({ kind: 'shape', d: polylineD(g.points), color: s.inkColor, width: PEN_WIDTHS[s.sizes.shape], opacity: s.opacities.shape });
     } else if (g.kind === 'lasso') {
       const n = g.points.length;
       if (Math.hypot(p.x - g.points[n - 2], p.y - g.points[n - 1]) > 1.5 * p.perPx) g.points.push(p.x, p.y);
@@ -555,19 +613,24 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
     const round = (n: number) => Math.round(n * 100) / 100;
 
     if (isTap && (g.kind === 'move' || g.kind === 'lasso')) {
-      // A tap with the select, text or stamp tool, not a drag.
+      // A tap with the select, text, stamp or note tool, not a drag.
       resetLive();
       handleTap(toPage(e));
       return;
     }
 
     if (g.kind === 'draw') {
-      finishDraw(g);
+      // A tap on a note reads it, also with the pen in hand: nobody means to leave a dot on it.
+      const p = toPage(e);
+      const still = g.points.every((n, i) => Math.abs(n - g.points[i % 2]) < 4 * p.perPx);
+      const note = still ? noteAt(p) : undefined;
+      if (note) openNote(p, note.id);
+      else finishDraw(g);
     } else if (g.kind === 'erase') {
       if (g.changed) commit(g.working);
     } else if (g.kind === 'shape') {
       if (g.points.length >= 4 && Math.hypot(g.points[2] - g.points[0], g.points[3] - g.points[1]) + Math.abs(g.points[g.points.length - 1] - g.points[1]) > 2) {
-        const stroke: StrokeItem = tag({ id: uid(), type: 'stroke', tool: 'pen', color: s.inkColor, width: PEN_WIDTHS[s.sizes.shape], points: g.points.map(round), straight: true });
+        const stroke: StrokeItem = tag({ id: uid(), type: 'stroke', tool: 'pen', color: s.inkColor, width: PEN_WIDTHS[s.sizes.shape], points: g.points.map(round), straight: true, ...(s.opacities.shape < 1 ? { opacity: s.opacities.shape } : {}) });
         commit([...current, stroke]);
       }
     } else if (g.kind === 'lasso') {
@@ -642,7 +705,7 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
       {/* Highlighter strokes sit in their own layer so they multiply with the page instead of covering the notes. */}
       <svg className="ink ink-highlight" viewBox={viewBox} aria-hidden="true">
         {shown.map((item) => (isHighlight(item) ? <ItemView key={item.id} item={item} /> : null))}
-        {live?.tool === 'highlighter' && <path ref={liveRef} d={live.d} fill="none" stroke={live.color} strokeWidth={live.width} strokeLinecap="round" strokeLinejoin="round" />}
+        {live?.tool === 'highlighter' && <path ref={liveRef} d={live.d} fill="none" stroke={live.color} strokeWidth={live.width} opacity={live.opacity} strokeLinecap="round" strokeLinejoin="round" />}
       </svg>
       <svg
         ref={svgRef}
@@ -653,6 +716,7 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerCancel}
         onPointerLeave={(e) => {
+          setHovering(false);
           if (e.pointerType === 'pen' && !gesture.current) syncPenErasing(false);
         }}
         onContextMenu={(e) => e.preventDefault()}
@@ -660,12 +724,17 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
         {shown.map((item) => (isHighlight(item) ? null : <ItemView key={item.id} item={item} />))}
         {live?.tool === 'pen' &&
           (live.filled ? (
-            <path ref={liveRef} d={live.d} fill={live.color} />
+            <path ref={liveRef} d={live.d} fill={live.color} opacity={live.opacity} />
           ) : (
-            <path ref={liveRef} d={live.d} fill="none" stroke={live.color} strokeWidth={live.width} strokeLinecap="round" strokeLinejoin="round" />
+            <path ref={liveRef} d={live.d} fill="none" stroke={live.color} strokeWidth={live.width} opacity={live.opacity} strokeLinecap="round" strokeLinejoin="round" />
           ))}
-        {overlay?.kind === 'shape' && <path d={overlay.d} fill="none" stroke={overlay.color} strokeWidth={overlay.width} strokeLinecap="round" strokeLinejoin="round" />}
+        {overlay?.kind === 'shape' && <path d={overlay.d} fill="none" stroke={overlay.color} strokeWidth={overlay.width} opacity={overlay.opacity} strokeLinecap="round" strokeLinejoin="round" />}
         {overlay && overlay.kind !== 'shape' && <path d={overlay.d} className={`marquee marquee-${overlay.kind}`} />}
+        {hovering && (
+          <g ref={hoverRef} transform={hoverAt.current} className="hover-mark">
+            <HoverMark markScale={markScale} />
+          </g>
+        )}
         {reach && <circle className="eraser-reach" cx={reach.x} cy={reach.y} r={reach.r} />}
         {selBox && (
           <g className="sel">
@@ -684,7 +753,8 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
           </g>
         ))}
         {pendingHere && <circle cx={pendingHere.x} cy={pendingHere.y} r={9} className="jump-pending" />}
-        {flashing && <circle key={flashing.at} cx={flashing.x} cy={flashing.y} r={14} className="jump-flash" />}
+        {flashing?.box && <rect key={flashing.at} x={flashing.x - 2} y={flashing.y - 2} width={flashing.box.w + 4} height={flashing.box.h + 4} rx={3} className="found" />}
+        {flashing && !flashing.box && <circle key={flashing.at} cx={flashing.x} cy={flashing.y} r={14} className="jump-flash" />}
       </svg>
       {selBox && !transform && annotating && (
         <div
