@@ -119,3 +119,26 @@
 .tip-tools li {
   grid-template-columns: auto minmax(0, 1fr);
 }
+
+.tips-tour {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 18px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bar-2);
+}
+
+.tips-tour p {
+  flex: 1;
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.tips-tour .btn {
+  flex: none;
+}

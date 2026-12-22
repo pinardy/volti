@@ -14,6 +14,7 @@ import { ToolsCard } from './components/ToolsCard';
 import { TopBar } from './components/TopBar';
 import { Viewer } from './components/Viewer';
 import { TipsPanel } from './components/TipsPanel';
+import { TourCard } from './components/TourCard';
 import { Welcome } from './components/Welcome';
 import { Loupe } from './components/Loupe';
 import { NoteCard } from './components/NoteCard';
@@ -24,6 +25,7 @@ import { startHints, toastMs } from './hints';
 import { receiveFiles } from './openWith';
 import { usePresence } from './presence';
 import { takesColour, useStore } from './store';
+import { useTour } from './tour';
 import { TOOL_KEYS } from './types';
 import { useSeamlessSwitch } from './viewerSwap';
 
@@ -114,7 +116,9 @@ function FaceTurns() {
 
 /** Shown once, over the first score opened: where to tap. Any tap dismisses it. */
 function GestureHint() {
-  const show = useStore((s) => s.ready && !s.gestureHintSeen && !!s.activeId && !s.locked && !s.annotating && !s.panel && !s.importing);
+  // The tour's first step says the same, and is about doing it.
+  const touring = useTour((s) => !!s.step);
+  const show = useStore((s) => s.ready && !s.gestureHintSeen && !!s.activeId && !s.locked && !s.annotating && !s.panel && !s.importing) && !touring;
   const scrolling = useStore((s) => s.settings.layout === 'scroll');
   const { mounted, closing } = usePresence(show, 200);
   if (!mounted) return null;
@@ -205,6 +209,8 @@ function useHints() {
         },
         free(hint) {
           const s = useStore.getState();
+          // The tour does the talking while it lasts.
+          if (useTour.getState().step) return false;
           if (s.locked || !s.activeId || !s.gestureHintSeen || s.panel || s.toolsOpen || s.openNote || s.pendingLink || s.importing || s.passwordAsk) return false;
           // About reading, so not while marking. And with the bars gone again, the music goes on.
           if ((hint === 'flag' || hint === 'loupe') && s.annotating) return false;
@@ -465,6 +471,7 @@ export default function App() {
         <LinkBanner />
         <FaceTurns />
         <GestureHint />
+        <TourCard />
         {annotating && activeId && !lockOn && <AnnotatePalette />}
         <PaletteHandle />
         <Loupe />

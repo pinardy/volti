@@ -2,6 +2,7 @@ import { pickPdfs } from '../files';
 import { usePaper } from '../paper';
 import { openSample } from '../sample';
 import { useStore } from '../store';
+import { startTour } from '../tour';
 import { Cover } from './Cover';
 import { InstallCard, InstallFirst } from './InstallCard';
 import { showBackup } from './LibraryPanel';
@@ -34,6 +35,9 @@ export function Welcome() {
         <div className="welcome-actions">
           <button className="btn btn-primary btn-large" onClick={pickPdfs}>
             Add PDFs
+          </button>
+          <button className="btn btn-large" onClick={() => void startTour()}>
+            Take the tour
           </button>
           <button className="btn btn-large" onClick={() => void openSample()}>
             Try a sample score
