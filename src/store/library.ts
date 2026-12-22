@@ -4,7 +4,7 @@ import { loadDoc } from '../pdf';
 import { recallSession } from '../session';
 import type { CustomStamp, Score, Settings } from '../types';
 import type { PenSetup } from './pen';
-import { DEFAULT_SETTINGS, pendingDeletes, without } from './shared';
+import { DEFAULT_SETTINGS, pendingDeletes, without, withoutPages } from './shared';
 import type { Slice } from './state';
 
 const UNDO_MS = 7000;
@@ -114,6 +114,7 @@ export const librarySlice: Slice<LibrarySlice> = (set, get, { keeper, saveScore,
         if (current) keeper.saveSetlist(b.id, { ...current, scoreIds: [...current.scoreIds, ...b.scoreIds.filter((x) => x === id)] }, current);
       }
       keeper.deleteScore(id);
+      set((s) => withoutPages(s, id));
     };
     const timer = window.setTimeout(commit, UNDO_MS);
     const cancel = () => {

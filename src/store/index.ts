@@ -58,5 +58,10 @@ useStore.subscribe((state, previous) => {
   if (tabsChanged || positions !== previous.positions) rememberSession({ tabs, activeId, pages: Object.fromEntries(tabs.map((id) => [id, positions[id]?.page ?? 1])) }, tabsChanged);
 });
 
+// What is selected belongs to the score on screen: otherwise Delete would reach a score that is out of sight.
+useStore.subscribe(({ activeId, selection }) => {
+  if (selection && selection.scoreId !== activeId) useStore.setState({ selection: null });
+});
+
 // Leaving the page ends the chance to undo a deletion, so finish any that are waiting.
 window.addEventListener('pagehide', flushDeletes);

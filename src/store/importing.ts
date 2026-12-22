@@ -57,12 +57,9 @@ export const importingSlice: Slice<ImportingSlice> = (set, get, { keeper }) => {
           }));
           added.push(score.id);
         } catch (error) {
-          if (error instanceof PasswordDeclined) {
-            get().showToast(`“${file.name}” was not added: it needs its password.`);
-            continue;
-          }
           const full = error instanceof DOMException && error.name === 'QuotaExceededError';
-          get().showToast(full ? `No storage left for “${file.name}”. Delete some scores and try again.` : `“${file.name}” could not be read as a PDF.`);
+          if (error instanceof PasswordDeclined) get().showToast(`“${file.name}” was not added: it needs its password.`);
+          else get().showToast(full ? `No storage left for “${file.name}”. Delete some scores and try again.` : `“${file.name}” could not be read as a PDF.`);
         }
         if (files.length > 1) set({ importing: { done: index + 1, total: files.length } });
       }

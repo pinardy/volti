@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
-import { attributes, drag, expect, highlights, openScore, strokes, take, test } from './helpers';
+import { readFileSync } from 'node:fs';
+import { attributes, drag, expect, fixture, highlights, openScore, stored, strokes, take, test } from './helpers';
 
 const RED = '#c8362b';
 const BLUE = '#2456c9';
@@ -47,4 +48,20 @@ test('recolouring everything leaves highlighting its own colour', async ({ page 
   await swatch(page, 2).click();
   await expect.poll(() => attributes(strokes(page), 'stroke')).toEqual([BLUE, BLUE]);
   expect(await attributes(highlights(page), 'stroke')).toEqual([YELLOW]);
+});
+
+test('a new score lets go of what was selected in the last one, so Delete cannot reach it out of sight', async ({ page }) => {
+  await page.mouse.click(350, 300);
+  await expect(page.locator('.sel-box')).toHaveCount(1);
+  const pdf = readFileSync(fixture('owner-only')).toString('base64');
+  await page.evaluate((base64) => {
+    const files = new DataTransfer();
+    files.items.add(new File([Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))], 'dropped.pdf', { type: 'application/pdf' }));
+    document.querySelector('.app')!.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: files }));
+  }, pdf);
+  await expect(page.locator('.tab.is-active')).toHaveText('dropped');
+  await page.keyboard.press('Delete');
+  // Long enough for a deletion to be stored.
+  await page.waitForTimeout(400);
+  expect((await stored(page)).annotations.map((a) => a.items.length)).toEqual([3]);
 });
