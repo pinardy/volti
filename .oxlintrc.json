@@ -20,5 +20,5 @@
     // Vite's ?url imports have a default export that the linter cannot see.
     "import/default": "off"
   },
-  "ignorePatterns": [".claude", "dist", "public", "src/sw.template.js"]
+  "ignorePatterns": ["dist", "public", "src/sw.template.js"]
 }

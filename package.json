@@ -10,7 +10,7 @@
     "prebuild": "node scripts/copy-pdfjs-assets.mjs",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host",
-    "lint": "oxlint --type-aware --deny-warnings",
+    "lint": "oxlint --type-aware --deny-warnings src tests vite.config.ts vitest.config.ts playwright.config.ts",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tests",
     "test": "vitest run",
     "test:e2e": "playwright test",
