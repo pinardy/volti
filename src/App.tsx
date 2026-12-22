@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { AnnotatePalette, PaletteHandle } from './components/AnnotatePalette';
 import { BottomBar } from './components/BottomBar';
+import { FlagsPanel } from './components/FlagsPanel';
+import { GoToPanel } from './components/GoToPanel';
 import { LibraryPanel } from './components/LibraryPanel';
 import { MarksPanel } from './components/MarksPanel';
 import { CropPanel, OverviewPanel } from './components/Panels';
@@ -20,7 +22,7 @@ import { isPdf, pickPdfs } from './files';
 import { receiveFiles } from './openWith';
 import { usePresence } from './presence';
 import { usePaper } from './paper';
-import { useStore } from './store';
+import { takesColour, useStore } from './store';
 import { TOOL_KEYS } from './types';
 import { useSeamlessSwitch } from './viewerSwap';
 
@@ -375,9 +377,14 @@ export default function App() {
         s.setTool(keyTool);
         return;
       }
+      if (e.key.toLowerCase() === 'g' && s.activeId && !s.panel) {
+        e.preventDefault();
+        s.setPanel('goto');
+        return;
+      }
       if (s.annotating && ['1', '2', '3'].includes(e.key)) {
         const slots = s.tool === 'highlighter' ? s.highlightSlots : s.inkSlots;
-        if (s.tool !== 'eraser' && s.tool !== 'snip' && s.tool !== 'link' && s.tool !== 'note' && (s.tool !== 'select' || s.selection)) s.setColor(slots[Number(e.key) - 1]);
+        if (takesColour(s.tool) && (s.tool !== 'select' || s.selection)) s.setColor(slots[Number(e.key) - 1]);
         return;
       }
       switch (e.key) {
@@ -491,6 +498,8 @@ export default function App() {
           <LibraryPanel />
           <MarksPanel />
           <SearchPanel />
+          <GoToPanel />
+          <FlagsPanel />
           <OverviewPanel />
           <CropPanel />
           <LayersPanel />

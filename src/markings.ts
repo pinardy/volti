@@ -1,7 +1,7 @@
 import * as db from './db';
 import { saveFile } from './files';
 import { useStore } from './store';
-import { layerOf, layersOf, uid, type Bookmark, type Item, type JumpLink, type Score } from './types';
+import { layerOf, layersOf, uid, type Bookmark, type Item, type JumpLink, type Place, type Score } from './types';
 
 /** A file of markings only, to send to someone who has the same PDF (a stand partner, a student). */
 interface MarkingsFile {
@@ -15,6 +15,8 @@ interface MarkingsFile {
   pages: { page: number; items: Item[] }[];
   bookmarks: Bookmark[];
   links: JumpLink[];
+  places?: Place[];
+  cutPages?: number[];
 }
 
 async function fingerprint(scoreId: string): Promise<string | null> {
@@ -28,7 +30,7 @@ async function fingerprint(scoreId: string): Promise<string | null> {
   }
 }
 
-/** Save the markings on the layers that are showing, plus bookmarks and jump links, as a small file. */
+/** Save the markings on the layers that are showing, plus bookmarks, jump links, bars and letters, and cut pages, as a small file. */
 export async function shareMarkings(score: Score): Promise<number> {
   const shown = layersOf(score).filter((l) => l.visible);
   const ids = new Set(shown.map((l) => l.id));
@@ -47,6 +49,8 @@ export async function shareMarkings(score: Score): Promise<number> {
     pages,
     bookmarks: score.bookmarks,
     links: score.links,
+    places: score.places,
+    cutPages: score.cutPages,
   };
   await saveFile(new Blob([JSON.stringify(file)], { type: 'application/json' }), `${score.name} - markings.json`);
   return pages.reduce((n, p) => n + p.items.length, 0);
@@ -102,7 +106,12 @@ export async function importMarkings(score: Score, file: File): Promise<ImportRe
   for (const l of data.links ?? []) {
     if (!links.some((x) => x.from.page === l.from.page && Math.hypot(x.from.x - l.from.x, x.from.y - l.from.y) < 4)) links.push({ ...l, id: uid() });
   }
-  await db.putScore({ ...useStore.getState().scores[score.id], bookmarks: bookmarks.sort((a, b) => a.page - b.page), links });
+  const places = [...(current.places ?? [])];
+  for (const p of data.places ?? []) {
+    if (!places.some((x) => x.page === p.page && x.label === p.label)) places.push({ ...p, id: uid() });
+  }
+  const cutPages = [...new Set([...(current.cutPages ?? []), ...(data.cutPages ?? [])])];
+  await db.putScore({ ...useStore.getState().scores[score.id], bookmarks: bookmarks.sort((a, b) => a.page - b.page), links, places, cutPages });
   // Reload so the new markings show.
   await useStore.getState().reloadLibrary();
   return { markings: count, layers: names, otherEdition };

@@ -162,6 +162,9 @@ export function BottomBar() {
         <Icon name="grid" size={16} />
         {label} <span>of {count}</span>
       </button>
+      <button className="icon-btn not-narrow" aria-label="Go to a bar or letter" aria-keyshortcuts="G" onClick={() => useStore.getState().setPanel('goto')}>
+        <Icon name="goto" size={20} />
+      </button>
       <LockButton />
       <button className="icon-btn" aria-label="Next page" onClick={() => turn(1, true)}>
         <Icon name="right" />

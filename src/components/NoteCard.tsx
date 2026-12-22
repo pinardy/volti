@@ -14,6 +14,10 @@ type OpenNote = NonNullable<ReturnType<typeof useStore.getState>['openNote']>;
 /** Write the text to the page: a new note, a changed one, or none when nothing is left of it. */
 function saveNote(note: OpenNote, typed: string) {
   const s = useStore.getState();
+  if (note.kind === 'flag') {
+    if (note.id) s.updateFlag(note.scoreId, note.id, { text: typed.trim() || undefined });
+    return;
+  }
   const items = s.items[pageKey(note.scoreId, note.page)];
   const score = s.scores[note.scoreId];
   if (!items || !score) return;
@@ -34,7 +38,9 @@ function Card({ note }: { note: OpenNote }) {
   const ref = useRef<HTMLDivElement>(null);
   const text = useRef<HTMLTextAreaElement>(null);
   const [at, setAt] = useState<{ left: number; top: number } | null>(null);
+  const isFlag = note.kind === 'flag';
   const [initial] = useState(() => {
+    if (isFlag) return useStore.getState().scores[note.scoreId]?.flags?.find((f) => f.id === note.id)?.text ?? '';
     const item = useStore.getState().items[pageKey(note.scoreId, note.page)]?.find((i) => i.id === note.id);
     return item?.type === 'note' ? item.text : '';
   });
@@ -115,18 +121,35 @@ function Card({ note }: { note: OpenNote }) {
   }, [page, activeId]);
 
   return (
-    <div ref={ref} className="note-card" role="dialog" aria-label="Note" style={at ?? { opacity: 0 }}>
-      <textarea ref={text} defaultValue={initial} rows={Math.max(4, Math.min(10, initial.split('\n').length + 1))} placeholder="Write a note" aria-label="Note text" />
+    <div ref={ref} className={`note-card${isFlag ? ' is-flag' : ''}`} role="dialog" aria-label={isFlag ? 'Flag' : 'Note'} style={at ?? { opacity: 0 }}>
+      <textarea ref={text} defaultValue={initial} rows={Math.max(4, Math.min(10, initial.split('\n').length + 1))} placeholder={isFlag ? 'What to practise, for example the shift in bar 40' : 'Write a note'} aria-label={isFlag ? 'What to practise' : 'Note text'} />
       <div className="note-actions">
         {note.id && (
           <button
             className="btn"
             onClick={() => {
+              if (isFlag) {
+                done.current = true;
+                useStore.getState().removeFlags(note.scoreId, [note.id!]);
+                setOpenNote(null);
+                return;
+              }
               if (text.current) text.current.value = '';
               close();
             }}
           >
             Delete
+          </button>
+        )}
+        {isFlag && (
+          <button
+            className="btn"
+            onClick={() => {
+              close();
+              useStore.getState().updateFlag(note.scoreId, note.id!, { done: Date.now() });
+            }}
+          >
+            Fixed
           </button>
         )}
         <button className="btn btn-primary" onClick={close}>

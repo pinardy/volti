@@ -7,6 +7,8 @@ import { Icon } from './Icon';
 import { CroppedPage, NO_CROP } from './Viewer';
 
 const GAP = 14;
+/** A page that is cut shrinks to a strip this high, so the music runs on past it. */
+const CUT_STRIP = 44;
 const SPEEDS = [0.2, 0.3, 0.4, 0.5, 0.6, 0.75, 1, 1.25, 1.5, 2, 2.5, 3];
 /** The column can be pinched wider than the screen, up to this many times its width. */
 const MAX_ZOOM = 3;
@@ -28,6 +30,7 @@ export function ScrollViewer({ scoreId }: { scoreId: string }) {
   const paper = usePaper();
   const annotating = useStore((s) => s.annotating);
   const flash = useStore((s) => s.flash);
+  const locked = useStore((s) => s.locked);
   const ref = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState({ w: 0, h: 0 });
   const boxRef = useRef(box);
@@ -85,12 +88,13 @@ export function ScrollViewer({ scoreId }: { scoreId: string }) {
       const crop = score.pageCrops?.[p] ?? score.crop ?? NO_CROP;
       const width = box.w * zoom - GAP * 2;
       const scale = width / (size.w * (1 - crop.left - crop.right));
-      const height = size.h * (1 - crop.top - crop.bottom) * scale;
-      const entry = { page: p, size, crop, scale, top: y, width, height };
+      const cut = !!score.cutPages?.includes(p);
+      const height = cut ? CUT_STRIP : size.h * (1 - crop.top - crop.bottom) * scale;
+      const entry = { page: p, cut, size, crop, scale, top: y, width, height };
       y += height + GAP;
       return entry;
     });
-  }, [sizes, count, box.w, zoom, score.crop, score.pageCrops]);
+  }, [sizes, count, box.w, zoom, score.crop, score.pageCrops, score.cutPages]);
   const total = layout.length ? layout[layout.length - 1].top + layout[layout.length - 1].height + GAP : 0;
   const layoutRef = useRef(layout);
   layoutRef.current = layout;
@@ -262,7 +266,7 @@ export function ScrollViewer({ scoreId }: { scoreId: string }) {
     reported.current = position.page;
     let y = entry.top - GAP;
     if (flash && flash.scoreId === scoreId && flash.page === position.page) {
-      y = entry.top + (flash.y - entry.crop.top * entry.size.h) * entry.scale - box.h * 0.3;
+      if (!entry.cut) y = entry.top + (flash.y - entry.crop.top * entry.size.h) * entry.scale - box.h * 0.3;
     }
     ref.current!.scrollTo({ top: Math.max(0, y) });
   }, [position.page, box.w, layout]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -297,7 +301,8 @@ export function ScrollViewer({ scoreId }: { scoreId: string }) {
     let carry = 0;
     let frame = 0;
     const tick = (now: number) => {
-      const avg = layoutRef.current.reduce((a, l) => a + l.height, 0) / Math.max(1, layoutRef.current.length);
+      const played = layoutRef.current.filter((l) => !l.cut);
+      const avg = played.reduce((a, l) => a + l.height, 0) / Math.max(1, played.length);
       carry += ((useStore.getState().scores[scoreId]?.scrollSpeed ?? 0.5) * avg * (now - last)) / 60000;
       last = now;
       if (carry >= 1) {
@@ -395,11 +400,22 @@ export function ScrollViewer({ scoreId }: { scoreId: string }) {
     <div className={`viewer scroller paper-${paper}${annotating ? ' is-annotating' : ''}${zoom > 1 ? ' is-zoomed' : ''}`} ref={ref} onScroll={onScroll} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={() => (press.current = null)}>
       <div className="scroll-column" ref={columnRef} style={{ height: total, width: box.w * zoom || undefined }}>
         {box.w > 0 &&
-          visible.map((l) => (
+          visible.map((l) =>
+            l.cut ? (
+              <div key={l.page} className="cut-strip" style={{ top: l.top, left: GAP, width: l.width, height: l.height }}>
+                Page {l.page} is cut
+                {!locked && (
+                  <button className="chip" onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} onClick={() => useStore.getState().setPageCut(scoreId, l.page, false)}>
+                    Play it
+                  </button>
+                )}
+              </div>
+            ) : (
             <div key={l.page} className="leaf scroll-leaf" style={{ top: l.top, left: GAP, width: l.width, height: l.height }}>
               <CroppedPage scoreId={scoreId} page={l.page} pt={l.size} scale={l.scale} crop={l.crop} pixelScale={pixelScale} />
             </div>
-          ))}
+            ),
+          )}
       </div>
       {/* Pinned to the bottom of the screen, also when the column is wider than it. */}
       <div className="scroll-tools" style={{ width: box.w || undefined }} onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()}>
