@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { flushSync } from 'react-dom';
 import { failureText } from '../failure';
 import { usePresence } from '../presence';
 import { guardScroll, startReorder } from '../reorder';
@@ -26,7 +27,36 @@ const THEMES: { mode: Theme; label: string }[] = [
   { mode: 'auto', label: 'Auto' },
 ];
 
-function MoreMenu({ onClose, closing }: { onClose(): void; closing: boolean }) {
+const revealed = (el: HTMLElement | null) => el?.scrollIntoView({ block: 'nearest' });
+
+/** Up and down move through the menu, left and right through a choice, instead of turning the page behind it. */
+function menuKeys(e: ReactKeyboardEvent<HTMLElement>) {
+  const target = e.target as HTMLElement;
+  if (target.closest('input') || e.ctrlKey || e.metaKey || e.altKey) return;
+  const shown = (selector: string, within: Element) => [...within.querySelectorAll<HTMLElement>(selector)].filter((el) => el.offsetParent);
+  const group = target.closest('[role="radiogroup"]');
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+    const choices = group ? shown('[role="radio"]', group) : [];
+    const next = choices[choices.indexOf(target) + (e.key === 'ArrowRight' ? 1 : -1)];
+    next?.focus();
+    next?.click();
+  } else {
+    // A choice between several is one stop, at the one chosen.
+    const stops = shown('.menu-item:not(:disabled), .menu-export .btn, [role="radio"][aria-checked="true"]', e.currentTarget);
+    const at = stops.findIndex((el) => el === target || (!!group && group.contains(el)));
+    const to = { ArrowDown: at + 1, ArrowUp: at < 0 ? stops.length - 1 : at - 1, Home: 0, End: stops.length - 1 }[e.key];
+    if (to === undefined) return;
+    stops[(to + stops.length) % stops.length]?.focus();
+  }
+  e.preventDefault();
+  e.stopPropagation();
+}
+
+/**
+ * What you can do with the score, then the settings. Where there is room they stand side by side; on a
+ * phone only the settings used often show at first, and the others are a level further in (`deeper`).
+ */
+function MoreMenu({ onClose, closing, byKeyboard }: { onClose(): void; closing: boolean; byKeyboard: boolean }) {
   const settings = useStore((s) => s.settings);
   const updateSettings = useStore((s) => s.updateSettings);
   const score = useStore((s) => (s.activeId ? s.scores[s.activeId] : null));
@@ -37,6 +67,23 @@ function MoreMenu({ onClose, closing }: { onClose(): void; closing: boolean }) {
   const position = useStore((s) => (s.activeId ? s.positions[s.activeId] : undefined));
   const [from, setFrom] = useState('1');
   const [to, setTo] = useState('');
+
+  const [deeper, setDeeper] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const deeperRef = useRef<HTMLButtonElement>(null);
+  const backRef = useRef<HTMLButtonElement>(null);
+
+  // Opened with a key, the menu takes the focus, so the arrow keys work in it straight away.
+  useEffect(() => {
+    if (byKeyboard) menuRef.current?.querySelector<HTMLElement>('.menu-item:not(:disabled)')?.focus();
+  }, [byKeyboard]);
+
+  /** The row that was pressed is no longer there, so the focus goes to the one that leads back. */
+  const goDeeper = (on: boolean) => {
+    flushSync(() => setDeeper(on));
+    menuRef.current!.scrollTop = 0;
+    (on ? backRef : deeperRef).current?.focus();
+  };
 
   const faceTurns = useStore((s) => s.faceTurns);
   const { setPanel, setLocked, setFaceTurns } = useStore.getState();
@@ -51,19 +98,37 @@ function MoreMenu({ onClose, closing }: { onClose(): void; closing: boolean }) {
     </button>
   );
 
-  const toggle = (key: Toggle, label: string, hint: string) => switchItem(settings[key], label, hint, () => updateSettings({ [key]: !settings[key] }));
+  const toggle = (key: Toggle, label: string, hint: string | null = null) => switchItem(settings[key], label, hint, () => updateSettings({ [key]: !settings[key] }));
 
-  const action = (icon: IconName, label: string, hint: string, onClick: () => void) => (
+  const choice = <K extends 'layout' | 'paper' | 'theme'>(key: K, label: string, name: string, options: { mode: Settings[K]; label: string }[]) => (
+    <div className="menu-field" role="radiogroup" aria-label={name}>
+      <span>{label}</span>
+      <div className="segments segments-inline">
+        {options.map(({ mode, label }) => (
+          <button key={mode} role="radio" aria-checked={settings[key] === mode} className={settings[key] === mode ? 'is-on' : ''} onClick={() => updateSettings({ [key]: mode })}>
+            {label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+
+  const action = (icon: IconName, label: string, hint: string | null, onClick: () => void) => (
     <button className="menu-item" role="menuitem" disabled={!score} onClick={onClick}>
       <span className="menu-icon">
         <Icon name={icon} size={20} />
       </span>
       <span className="menu-text">
         {label}
-        <small>{hint}</small>
+        {hint && <small>{hint}</small>}
       </span>
     </button>
   );
+
+  const openPanel = (panel: 'goto' | 'flags' | 'search' | 'layers' | 'crop' | 'tips') => () => {
+    setPanel(panel);
+    onClose();
+  };
 
   const fullscreen = !!document.fullscreenElement;
 
@@ -101,6 +166,8 @@ function MoreMenu({ onClose, closing }: { onClose(): void; closing: boolean }) {
     score && (
       <form
         className="menu-export"
+        // On a phone the menu is nearly as tall as the screen, and this may open below its edge.
+        ref={revealed}
         onSubmit={(e) => {
           e.preventDefault();
           const clamp = (v: string, fallback: number) => Math.min(score.pageCount, Math.max(1, Math.round(Number(v)) || fallback));
@@ -131,43 +198,53 @@ function MoreMenu({ onClose, closing }: { onClose(): void; closing: boolean }) {
   return (
     <>
       {!closing && <div className="scrim scrim-clear" onClick={onClose} />}
-      <div className={`menu${closing ? ' is-closing' : ''}`} role="menu">
-        <div className="menu-col">
-          <h3 className="menu-heading">View</h3>
-          <div className="menu-field" role="radiogroup" aria-label="Layout">
-            <span>Layout</span>
-            <div className="segments segments-inline">
-              {LAYOUTS.map(({ mode, label }) => (
-                <button key={mode} role="radio" aria-checked={settings.layout === mode} className={settings.layout === mode ? 'is-on' : ''} onClick={() => updateSettings({ layout: mode })}>
-                  {label}
-                </button>
-              ))}
-            </div>
+      <div className={`menu more-menu${deeper ? ' is-deeper' : ''}${closing ? ' is-closing' : ''}`} role="menu" aria-label="View options and export" ref={menuRef} onKeyDown={menuKeys}>
+        <div className="menu-actions" role="group" aria-label="This score">
+          <h3 className="menu-heading">This score</h3>
+          {action('search', 'Find in this score', null, openPanel('search'))}
+          {/* On a phone these two have no room in the bars. */}
+          <div className="only-narrow">
+            {action('goto', 'Go to a bar or letter', null, openPanel('goto'))}
+            {action('flag', 'To practise', 'Spots you flagged with a press and hold', openPanel('flags'))}
           </div>
-          <div className="menu-field" role="radiogroup" aria-label="Page colour">
-            <span>Paper</span>
-            <div className="segments segments-inline">
-              {PAPERS.map(({ mode, label }) => (
-                <button key={mode} role="radio" aria-checked={settings.paper === mode} className={settings.paper === mode ? 'is-on' : ''} onClick={() => updateSettings({ paper: mode })}>
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div className="menu-field" role="radiogroup" aria-label="Colour of the bars">
-            <span>Bars</span>
-            <div className="segments segments-inline">
-              {THEMES.map(({ mode, label }) => (
-                <button key={mode} role="radio" aria-checked={settings.theme === mode} className={settings.theme === mode ? 'is-on' : ''} onClick={() => updateSettings({ theme: mode })}>
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
-          {toggle('twoPages', 'Two pages in landscape', 'Side by side when the tablet is turned')}
-          {toggle('halfTurns', 'Half-page turns', 'The top half turns first, so you can read ahead')}
-          {toggle('continueTabs', 'Carry on into the next tab', 'Turning past the last page opens the next score')}
-          {toggle('autoHideBars', 'Hide the bars when you turn', 'The music gets the whole screen. Tap the middle to bring them back')}
+          {action('loupe', loupe ? 'Put the magnifying glass away' : 'Magnifying glass', null, () => {
+            useStore.getState().setLoupe(!loupe);
+            onClose();
+          })}
+          {action('lock', 'Performance lock', 'Ignores stray taps until you hold the lock', () => {
+            setLocked(true);
+            onClose();
+          })}
+          {action('layers', 'Layers and sharing', 'Show, hide or send your markings', openPanel('layers'))}
+          {action('crop', 'Crop margins', null, openPanel('crop'))}
+          {action('download', working === 'export' ? 'Exporting…' : 'Export annotated PDF', null, () => choosePages('export'))}
+          {pageChoice('export')}
+          {action('print', working === 'print' ? 'Preparing to print…' : 'Print', null, () => choosePages('print'))}
+          {pageChoice('print')}
+        </div>
+        <div className="menu-often" role="group" aria-label="Settings">
+          <h3 className="menu-heading">Settings</h3>
+          {choice('paper', 'Paper', 'Page colour', PAPERS)}
+          {toggle('halfTurns', 'Half-page turns', 'Top half first, so you can read ahead')}
+        </div>
+        <div className="menu-rest" role="group" aria-label="More settings">
+          <button className="menu-item menu-back" role="menuitem" aria-label="Back" ref={backRef} onClick={() => goDeeper(false)}>
+            <span className="menu-icon">
+              <Icon name="left" size={20} />
+            </span>
+            <span className="menu-text">More settings</span>
+          </button>
+          {choice('layout', 'Layout', 'Layout', LAYOUTS)}
+          {toggle('twoPages', 'Two pages in landscape')}
+          {toggle('continueTabs', 'Carry on into the next tab', 'After the last page the next score opens')}
+          {toggle('autoHideBars', 'Hide the bars when you turn', 'Tap the middle to bring them back')}
+          {switchItem(faceTurns, 'Turn pages with your head', 'Right or left. Uses the front camera', () => {
+            setFaceTurns(!faceTurns);
+            onClose();
+          })}
+          {toggle('stylusOnly', 'Stylus only', 'Fingers and palms cannot mark the page')}
+          {toggle('penStarts', 'Stylus starts marking', 'No need to tap Annotate first')}
+          {choice('theme', 'Bars', 'Colour of the bars', THEMES)}
           {document.fullscreenEnabled &&
             switchItem(fullscreen, 'Full screen', null, () => {
               if (fullscreen) void document.exitFullscreen();
@@ -175,50 +252,15 @@ function MoreMenu({ onClose, closing }: { onClose(): void; closing: boolean }) {
               onClose();
             })}
         </div>
-        <div className="menu-col">
-          <h3 className="menu-heading">Input</h3>
-          {toggle('stylusOnly', 'Stylus only', 'Fingers and a resting palm cannot mark the page')}
-          {toggle('penStarts', 'Stylus starts marking', 'Touch the page with the stylus to write, without tapping Annotate first')}
-          {switchItem(faceTurns, 'Turn pages with your head', 'Right for the next page, left to go back. Uses the front camera.', () => {
-            setFaceTurns(!faceTurns);
-            onClose();
-          })}
-          <h3 className="menu-heading">This score</h3>
-          {/* On a phone these two have no room in the bars. */}
-          <div className="only-narrow">
-            {action('goto', 'Go to a bar or letter', 'Or mark where they are', () => {
-              setPanel('goto');
-              onClose();
-            })}
-            {action('flag', 'To practise', 'Spots you flagged with a press and hold', () => {
-              setPanel('flags');
-              onClose();
-            })}
-          </div>
-          {action('search', 'Find in this score', 'Printed words, and text and notes you wrote', () => {
-            setPanel('search');
-            onClose();
-          })}
-          {action('loupe', loupe ? 'Put the magnifying glass away' : 'Magnifying glass', 'Drag it over a cramped passage', () => {
-            useStore.getState().setLoupe(!loupe);
-            onClose();
-          })}
-          {action('lock', 'Performance lock', 'Only page turns and jump links work until you hold the lock', () => {
-            setLocked(true);
-            onClose();
-          })}
-          {action('layers', 'Layers and sharing', 'Show or hide markings; send them to a stand partner', () => {
-            setPanel('layers');
-            onClose();
-          })}
-          {action('crop', 'Crop margins', 'Hide blank borders so the music is larger', () => {
-            setPanel('crop');
-            onClose();
-          })}
-          {action('download', working === 'export' ? 'Exporting…' : 'Export annotated PDF', 'A copy with your markings drawn in', () => choosePages('export'))}
-          {pageChoice('export')}
-          {action('print', working === 'print' ? 'Preparing to print…' : 'Print', 'On paper, with your markings', () => choosePages('print'))}
-          {pageChoice('print')}
+        <div className="menu-foot">
+          <button className="menu-item menu-deeper" role="menuitem" aria-haspopup="menu" ref={deeperRef} onClick={() => goDeeper(true)}>
+            <span className="menu-icon">
+              <Icon name="sliders" size={20} />
+            </span>
+            <span className="menu-text">More settings</span>
+            <Icon name="right" size={18} />
+          </button>
+          {action('finger', 'Tips', null, openPanel('tips'))}
         </div>
       </div>
     </>
@@ -244,6 +286,8 @@ export function TopBar() {
   const { setActive, closeTab, moveTab, setPanel, setAnnotating, setToolsOpen } = useStore.getState();
   const [menuOpen, setMenuOpen] = useState(false);
   const menu = usePresence(menuOpen, 140);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const [byKeyboard, setByKeyboard] = useState(false);
   const tabsRef = useRef<HTMLDivElement>(null);
   const [listOpen, setListOpen] = useState(false);
   const list = usePresence(listOpen, 140);
@@ -256,6 +300,8 @@ export function TopBar() {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       e.stopImmediatePropagation();
+      // The focus would be lost with the menu it is in.
+      if (document.activeElement?.closest('.more-menu')) menuButton.current?.focus();
       setMenuOpen(false);
       setListOpen(false);
     };
@@ -358,10 +404,21 @@ export function TopBar() {
             <Icon name="metronome" />
             {beating && !toolsOpen && <ToolsBeat />}
           </button>
-          <button className="icon-btn" aria-label="View options and export" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}>
+          <button
+            className="icon-btn"
+            aria-label="View options and export"
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            ref={menuButton}
+            onClick={(e) => {
+              // A press with Enter or Space counts no clicks.
+              setByKeyboard(e.detail === 0);
+              setMenuOpen(!menuOpen);
+            }}
+          >
             <Icon name="more" />
           </button>
-          {menu.mounted && <MoreMenu onClose={() => setMenuOpen(false)} closing={menu.closing} />}
+          {menu.mounted && <MoreMenu onClose={() => setMenuOpen(false)} closing={menu.closing} byKeyboard={byKeyboard} />}
         </div>
       )}
     </header>
