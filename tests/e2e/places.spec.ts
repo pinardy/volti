@@ -123,3 +123,20 @@ test('with a finger, the box to name a bar or type text keeps the keyboard', asy
   await page.waitForTimeout(400);
   await expect(page.locator('textarea.text-editor')).toBeFocused();
 });
+
+test('a name typed just before Done or another tool is kept, a suggestion nobody touched is not', async ({ page }) => {
+  await take(page, 'm');
+  await page.mouse.click(300, 300);
+  await expect(namer(page)).toBeFocused();
+  await page.keyboard.type('a');
+  await page.locator('.palette-done').click();
+  await expect(namer(page)).toHaveCount(0);
+  await expect.poll(async () => (await storedScore(page)).places?.map((p) => p.label)).toEqual(['A']);
+  await take(page, 'm');
+  await page.mouse.click(300, 700);
+  await expect(namer(page)).toHaveValue('B');
+  await page.locator('.palette-done').click();
+  await expect(namer(page)).toHaveCount(0);
+  await take(page, 'm');
+  await expect(marks(page)).toHaveCount(1);
+});

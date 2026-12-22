@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { gestures } from '../../gestures';
+import { useStore } from '../../store';
 import type { Item, Place } from '../../types';
 import type { AnnotationContext, Editor, Gesture, Live, Overlay, PageInput, Transform } from './context';
 import { dropGesture } from './pointer';
@@ -44,8 +45,12 @@ export function useAnnotationContext({ scoreId, page, pt, markScale, items, allI
   useEffect(() => () => cancelAnimationFrame(liveFrame.current), []);
 
   useEffect(() => {
-    if (!annotating || tool !== 'place') setPlacing(null);
-  }, [annotating, tool]);
+    if (!placing || (annotating && tool === 'place')) return;
+    // Done, or another tool: keep what was typed, as a tap beside the box does. A suggestion nobody touched is let go.
+    const label = placeInput.current?.value;
+    if (label !== undefined && label !== placing.label) useStore.getState().putPlace(scoreId, { ...placing, label });
+    setPlacing(null);
+  }, [annotating, tool, placing, scoreId]);
 
   const flagTimer = useRef(0);
   useEffect(() => () => window.clearTimeout(flagTimer.current), []);
