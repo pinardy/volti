@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 // Just enough of a browser for the store and the PDF code it reaches to load.
 vi.hoisted(() => {
-  vi.stubGlobal('document', { baseURI: 'http://localhost/' });
+  vi.stubGlobal('document', { baseURI: 'http://localhost/', addEventListener() {} });
   vi.stubGlobal('window', new EventTarget());
 });
 const { pageBeside, titleFromFile, turned } = await import('../../src/store');
