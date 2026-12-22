@@ -1,0 +1,139 @@
+/* ---- Top bar and tabs ---- */
+.topbar {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  flex: none;
+  position: relative;
+  z-index: 5;
+  padding: env(safe-area-inset-top) max(6px, env(safe-area-inset-right)) 0 max(6px, env(safe-area-inset-left));
+  background: var(--bar);
+  border-bottom: 1px solid var(--line);
+}
+
+.topbar > .icon-btn,
+.actions {
+  margin-bottom: 4px;
+}
+
+.actions {
+  display: flex;
+  gap: 2px;
+}
+
+.tabs {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  flex: 1;
+  min-width: 0;
+  padding-top: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.tab {
+  display: flex;
+  align-items: center;
+  flex: 0 1 230px;
+  min-width: 124px;
+  height: 44px;
+  border-radius: 10px 10px 0 0;
+  background: var(--bar-2);
+  color: var(--muted);
+}
+
+/* The open score's tab is cut from the same paper as its page. */
+.tab.is-active {
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.tab-main {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0 2px 0 14px;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 17px var(--score);
+  border-radius: 10px 0 0 0;
+}
+
+.tab-close {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 38px;
+  height: 44px;
+  border-radius: 0 10px 0 0;
+  opacity: 0.7;
+}
+
+.tab.is-active :focus-visible {
+  outline-color: var(--blue-pencil);
+  outline-offset: -3px;
+}
+
+.tab-add {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  color: var(--muted);
+}
+
+/* ---- Menu ---- */
+.scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  background: rgba(0, 0, 0, 0.5);
+}
+
+.scrim-clear {
+  background: none;
+}
+
+.menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 8px;
+  z-index: 21;
+  width: min(340px, calc(100vw - 16px));
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--bar-2);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.55);
+}
+
+.menu hr {
+  margin: 6px 8px;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 52px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  text-align: left;
+}
+
+.menu-item small {
+  display: block;
+  color: var(--muted);
+  font-size: 14px;
+}

@@ -14,10 +14,9 @@ const SHARED_CACHE = 'volti-shared';
 /** Start listening, once the library has loaded. */
 export function receiveFiles() {
   const queue = (window as unknown as { launchQueue?: LaunchQueue }).launchQueue;
-  queue?.setConsumer(async (params) => {
-    if (!params.files?.length) return;
-    const files = await Promise.all(params.files.map((handle) => handle.getFile()));
-    await openReceived(files);
+  const take = async (handles: { getFile(): Promise<File> }[]) => openReceived(await Promise.all(handles.map((handle) => handle.getFile())));
+  queue?.setConsumer((params) => {
+    if (params.files?.length) void take([...params.files]);
   });
   const url = new URL(location.href);
   if (url.searchParams.has('shared')) {

@@ -1,0 +1,133 @@
+import type { PagePoint, Settings } from '../types';
+import { DEFAULT_SETTINGS } from './shared';
+import type { Slice, State } from './state';
+
+export interface ToastAction {
+  label: string;
+  run(): void;
+}
+
+type Panel = 'library' | 'search' | 'marks' | 'overview' | 'crop' | 'scan' | 'layers' | 'pages' | 'goto' | 'flags' | null;
+
+let stylusHints = 0;
+
+export interface InterfaceSlice {
+  settings: Settings;
+  panel: Panel;
+  toolsOpen: boolean;
+  /** The metronome or drone is sounding, so the practice tools stay alive while their card is closed. */
+  toolsBusy: boolean;
+  /** The beat the running metronome is on, for showing it outside the card. Null while it is stopped. */
+  toolsBeat: { n: number; beat: number; beats: number; countIn: boolean } | null;
+  barsVisible: boolean;
+  /** The note that is open: one on the page, or (without an id) a new one about to be written at that spot. Or the words that go with a flag. */
+  openNote: (PagePoint & { kind: 'note' | 'flag'; scoreId: string; id: string | null; anchor: { left: number; top: number; right: number; bottom: number } }) | null;
+  /** The magnifying glass is on the page. */
+  loupe: boolean;
+  toast: { text: string; at: number; action?: ToastAction } | null;
+  /** The one-time picture of the tap zones has been dismissed. */
+  gestureHintSeen: boolean;
+  /** Performance lock: only page turns and jump links work. */
+  locked: boolean;
+  /** Turn pages by turning your head (front camera). On for this visit only. */
+  faceTurns: boolean;
+
+  updateSettings(patch: Partial<Settings>): void;
+  setPanel(panel: Panel): void;
+  setToolsOpen(open: boolean): void;
+  setToolsBusy(busy: boolean): void;
+  setToolsBeat(beat: { n: number; beat: number; beats: number; countIn: boolean } | null): void;
+  setBarsVisible(visible: boolean): void;
+  setOpenNote(note: State['openNote']): void;
+  setLoupe(on: boolean): void;
+  showToast(text: string, action?: ToastAction): void;
+  /** Explain why a finger left no mark (shown a few times at most, and never once a stylus is in use). */
+  hintStylusOnly(): void;
+  dismissGestureHint(): void;
+  setLocked(locked: boolean): void;
+  setFaceTurns(on: boolean): void;
+}
+
+/** What is on screen around the page: settings, panels, bars, cards and messages. */
+export const interfaceSlice: Slice<InterfaceSlice> = (set, get, { keeper }) => ({
+  settings: DEFAULT_SETTINGS,
+  panel: null,
+  toolsOpen: false,
+  toolsBusy: false,
+  toolsBeat: null,
+  barsVisible: true,
+  openNote: null,
+  loupe: false,
+  toast: null,
+  gestureHintSeen: false,
+  locked: false,
+  faceTurns: false,
+
+  updateSettings(patch) {
+    const before = get().settings;
+    const settings = { ...before, ...patch };
+    set({ settings });
+    keeper.saveOwn('settings', before, settings);
+    if (patch.halfTurns === false) {
+      set((s) => ({
+        positions: Object.fromEntries(Object.entries(s.positions).map(([id, p]) => [id, { ...p, half: false }])),
+      }));
+    }
+  },
+
+  setPanel(panel) {
+    set({ panel });
+  },
+
+  setToolsOpen(toolsOpen) {
+    set({ toolsOpen });
+  },
+
+  setToolsBusy(toolsBusy) {
+    if (get().toolsBusy !== toolsBusy) set({ toolsBusy });
+  },
+
+  setToolsBeat(toolsBeat) {
+    set({ toolsBeat });
+  },
+
+  setBarsVisible(barsVisible) {
+    set({ barsVisible });
+  },
+
+  setOpenNote(openNote) {
+    // What is written is put on the page when the card closes, so there has to be a page to put it on.
+    if (openNote?.kind === 'note') keeper.startPage(openNote.scoreId, openNote.page);
+    set({ openNote });
+  },
+
+  setLoupe(loupe) {
+    set({ loupe });
+  },
+
+  showToast(text, action) {
+    set({ toast: { text, at: Date.now(), action } });
+  },
+
+  hintStylusOnly() {
+    if (stylusHints >= 3) return;
+    stylusHints += 1;
+    get().showToast('Only a stylus marks the page. To draw with a finger too, tap ⋯ on the palette and turn on Draw with a finger.');
+  },
+
+  dismissGestureHint() {
+    if (get().gestureHintSeen) return;
+    set({ gestureHintSeen: true });
+    keeper.saveOwn('gestureHintSeen', null, true);
+  },
+
+  setLocked(locked) {
+    // Said as the bars go, because the only way back is a press and hold nobody would guess.
+    if (locked && !get().locked) get().showToast('Locked. Press and hold the lock in the corner to unlock.');
+    set({ locked, loupe: false, openNote: null, annotating: false, selection: null, pendingLink: null, panel: null, toolsOpen: false, barsVisible: !locked });
+  },
+
+  setFaceTurns(faceTurns) {
+    set({ faceTurns });
+  },
+});

@@ -1,0 +1,113 @@
+/* ---- Bottom bar ---- */
+.bottombar {
+  position: relative;
+  /* Above the page, for the slider preview; below the top bar, whose menus cover it. */
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  padding: 2px max(6px, env(safe-area-inset-right)) max(2px, env(safe-area-inset-bottom)) max(6px, env(safe-area-inset-left));
+  background: var(--bar);
+  border-top: 1px solid var(--line);
+}
+
+.page-slider {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  accent-color: var(--blue);
+}
+
+.page-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex: none;
+  min-width: 96px;
+  min-height: 44px;
+  padding: 0 10px;
+  border-radius: 10px;
+  text-align: center;
+  font: 17px var(--score);
+  font-variant-numeric: tabular-nums;
+}
+
+.page-count span {
+  color: var(--muted);
+  font-style: italic;
+}
+
+/* Press and hold to lock for a performance; the ring fills while held, as it does on the badge that unlocks. */
+.lock-btn {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  color: var(--text);
+  touch-action: none;
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+
+.lock-btn > * {
+  grid-area: 1 / 1;
+}
+
+.lock-btn .lock-ring {
+  width: 44px;
+  height: 44px;
+}
+
+.lock-btn.is-holding .lock-ring circle {
+  stroke-dashoffset: 0;
+  transition: stroke-dashoffset 0.7s linear;
+}
+
+.bars-off:not(.bars-over) .topbar,
+.bars-off:not(.bars-over) .bottombar {
+  display: none;
+}
+
+/* ---- Bars over the page ----
+   Bars that hide when you turn float over the page, so showing or hiding them never moves the music.
+   Whatever sits at the top or bottom of the stage steps clear of them by these two heights. */
+.app {
+  position: relative;
+  --over-top: 0px;
+  --over-bottom: 0px;
+}
+
+.bars-over:not(.bars-off) {
+  --over-top: calc(53px + env(safe-area-inset-top));
+  --over-bottom: calc(47px + max(2px, env(safe-area-inset-bottom)));
+}
+
+.bars-over .topbar,
+.bars-over .bottombar {
+  position: absolute;
+  right: 0;
+  left: 0;
+  box-shadow: 0 0 18px var(--shadow);
+  transition:
+    opacity 0.14s ease,
+    visibility 0.14s;
+}
+
+.bars-over .topbar {
+  top: 0;
+}
+
+.bars-over .bottombar {
+  bottom: 0;
+}
+
+.bars-over.bars-off .topbar,
+.bars-over.bars-off .bottombar {
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+}

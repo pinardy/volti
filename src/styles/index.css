@@ -1,0 +1,41 @@
+/* The order matters: a later file may override an earlier one. */
+/* Colours, fonts, buttons */
+@import './base.css';
+/* Top bar, tabs, menus */
+@import './top-bar.css';
+/* The annotation palette and its trays */
+@import './palette.css';
+/* The stage and the pages on it */
+@import './stage.css';
+/* Markings, places, flags, bars brought forward */
+@import './ink.css';
+/* Bottom bar */
+@import './bottom-bar.css';
+/* Panels from the side, the welcome screen, banners and toasts */
+@import './drawers.css';
+/* Metronome and tuner */
+@import './tools-card.css';
+/* Cropped pages, selection, lasso */
+@import './selection.css';
+/* Page overview, dialogs, notes, magnifying glass, paper */
+@import './overview.css';
+/* Library: search, tags, backup */
+@import './library.css';
+/* Scanner, performance lock, drone, layers, page editor */
+@import './scanner.css';
+/* The scrolling layout */
+@import './scroll.css';
+/* Tap feedback and movement */
+@import './motion.css';
+/* View options, page scrubbing */
+@import './view-menu.css';
+/* Library covers and folders */
+@import './folders.css';
+/* How things close */
+@import './closing.css';
+/* Import progress, start screen, first-run picture */
+@import './start.css';
+/* Dragging into order, backup reminder, name labels, a full tab bar */
+@import './reorder.css';
+/* Page number, sliders, covers in the paper colour, what shows when drawing fails */
+@import './finish.css';

@@ -1,3 +1,4 @@
+import { typed } from '../forms';
 import { useStore } from '../store';
 
 /** Asked while a protected PDF is being added. */
@@ -15,7 +16,7 @@ export function PasswordDialog() {
         aria-label="Password needed"
         onSubmit={(e) => {
           e.preventDefault();
-          const password = String(new FormData(e.currentTarget).get('password') ?? '');
+          const password = typed(e.currentTarget, 'password');
           if (password) ask.answer(password);
         }}
         onKeyDown={(e) => {

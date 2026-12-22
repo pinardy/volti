@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { typed } from '../forms';
 import { pickFile } from '../files';
 import { importMarkings, shareMarkings } from '../markings';
 import { usePresence } from '../presence';
@@ -49,7 +50,7 @@ export function LayersPanel() {
                     className="inline-form row-rename"
                     onSubmit={(e) => {
                       e.preventDefault();
-                      renameLayer(score.id, layer.id, String(new FormData(e.currentTarget).get('name') ?? ''));
+                      renameLayer(score.id, layer.id, typed(e.currentTarget, 'name'));
                       setRenaming(null);
                     }}
                   >
@@ -123,6 +124,7 @@ export function LayersPanel() {
                 try {
                   const r = await importMarkings(score, file);
                   let text = `Added ${r.markings} ${r.markings === 1 ? 'marking' : 'markings'} on ${r.layers.length === 1 ? 'a new layer' : `${r.layers.length} new layers`}.`;
+                  text += r.notes;
                   if (r.otherEdition) text += ' They were made on a different copy of this PDF, so check they line up.';
                   showToast(text);
                 } catch (error) {

@@ -1,6 +1,8 @@
 # Dependencies and build output
 node_modules/
 dist/
+test-results/
+playwright-report/
 
 # Copied from node_modules by scripts/copy-pdfjs-assets.mjs before each dev or build run
 public/pdfjs/

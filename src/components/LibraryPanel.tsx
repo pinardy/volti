@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { failureText } from '../failure';
 import { usePresence } from '../presence';
 import { startReorder } from '../reorder';
 import { Cover } from './Cover';
@@ -661,9 +662,9 @@ function BackupRow() {
       if (r.setlists) parts.push(`${r.setlists} ${r.setlists === 1 ? 'setlist' : 'setlists'}`);
       let text = parts.length ? `Restored: ${parts.join(', ')}.` : 'Nothing new in this backup.';
       if (r.skipped) text += ` ${r.skipped} already here ${r.skipped === 1 ? 'was' : 'were'} kept as ${r.skipped === 1 ? 'it was' : 'they were'}.`;
-      showToast(text);
+      showToast(text + r.notes);
     } catch (error) {
-      showToast(error instanceof Error ? error.message : 'The backup could not be read.');
+      showToast(failureText(error, error instanceof Error ? error.message : 'The backup could not be read.'));
     } finally {
       setBusy(null);
     }
@@ -702,8 +703,8 @@ function BackupRow() {
                 markBackedUp();
                 showToast(`Backup ready: ${count} ${count === 1 ? 'score' : 'scores'}.`);
               }
-            } catch {
-              showToast('The backup could not be made. Check that the device has free space.');
+            } catch (error) {
+              showToast(failureText(error, 'The backup could not be made. Check that the device has free space.'));
             } finally {
               setBusy(null);
             }
@@ -727,7 +728,7 @@ function BackupRow() {
               else await restore(backup, 'keep');
             } catch (error) {
               setBusy(null);
-              showToast(error instanceof Error ? error.message : 'The backup could not be read.');
+              showToast(failureText(error, error instanceof Error ? error.message : 'The backup could not be read.'));
             }
           }}
         >

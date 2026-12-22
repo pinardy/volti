@@ -1,0 +1,352 @@
+/* ---- Page overview ---- */
+.overview,
+.scan {
+  position: fixed;
+  inset: 0;
+  z-index: 22;
+  display: flex;
+  flex-direction: column;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+  background: var(--stand);
+}
+
+.overview-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 10px 8px 20px;
+  border-bottom: 1px solid var(--line);
+}
+
+.overview-head h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: italic 26px/1.2 var(--score);
+}
+
+.overview-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 22px 18px;
+  align-content: start;
+  flex: 1;
+  padding: 20px 20px calc(30px + env(safe-area-inset-bottom));
+  overflow-y: auto;
+}
+
+.thumb {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  text-align: left;
+}
+
+.thumb-page {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 595 / 842;
+  overflow: hidden;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5), 0 3px 12px rgba(0, 0, 0, 0.45);
+}
+
+.thumb-page img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.thumb.is-current .thumb-page {
+  box-shadow: 0 0 0 3px var(--blue), 0 3px 12px rgba(0, 0, 0, 0.45);
+}
+
+.thumb-label {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  min-width: 0;
+  font: 16px var(--score);
+}
+
+.thumb-label em {
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---- Dialogs (crop) ---- */
+.dialog {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  z-index: 21;
+  width: min(680px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+  transform: translate(-50%, -50%);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--bar);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6);
+}
+
+.dialog h2 {
+  flex: 1;
+  margin: 0;
+  font: italic 26px/1.2 var(--score);
+}
+
+.dialog-note {
+  margin: 0 18px 12px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.crop-body {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+  padding: 0 18px 20px;
+}
+
+.crop-preview {
+  position: relative;
+  overflow: hidden;
+  flex: 0 0 auto;
+  width: min(240px, 100%);
+  align-self: flex-start;
+  background: #fff;
+}
+
+.crop-preview img {
+  display: block;
+  width: 100%;
+}
+
+.crop-keep {
+  position: absolute;
+  box-shadow: 0 0 0 999px rgba(20, 21, 22, 0.62);
+  outline: 2px solid var(--blue);
+}
+
+.crop-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1 1 260px;
+}
+
+.slider-row {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) 44px;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+}
+
+.slider-row input {
+  width: 100%;
+  accent-color: var(--blue);
+}
+
+.slider-row output {
+  color: var(--muted);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.size-picker-opacity {
+  padding: 2px 8px 0;
+}
+
+.found-text {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.found-text mark {
+  border-radius: 3px;
+  background: #ffd60a;
+  color: #1f2023;
+}
+
+/* ---- A note unfolded beside its icon ---- */
+.note-card {
+  position: fixed;
+  z-index: 24;
+  width: min(300px, calc(100vw - 16px));
+  padding: 10px;
+  border-radius: 12px;
+  background: #fff3b0;
+  color: #1f2023;
+  box-shadow: 0 0 0 1px rgba(138, 109, 0, 0.45), 0 14px 40px rgba(0, 0, 0, 0.45);
+}
+
+.note-card textarea {
+  display: block;
+  width: 100%;
+  max-height: 45vh;
+  padding: 4px 6px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: 16px/1.4 var(--ui);
+  resize: none;
+  user-select: text;
+  -webkit-user-select: text;
+  color-scheme: light;
+}
+
+.note-card textarea::placeholder {
+  color: #6b5a1e;
+}
+
+.note-actions,
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.note-card .btn:not(.btn-primary) {
+  background: transparent;
+  color: #5c4a00;
+}
+
+/* ---- Password of a protected PDF ---- */
+.dialog-wrap {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.55);
+}
+
+.dialog {
+  width: min(400px, 100%);
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--bar-2);
+  color: var(--text);
+}
+
+.dialog h2 {
+  margin: 0 0 8px;
+}
+
+.dialog p {
+  margin: 0 0 12px;
+  color: var(--muted);
+}
+
+.dialog input {
+  width: 100%;
+}
+
+.dialog .dialog-error {
+  margin: 8px 0 0;
+  color: var(--text);
+}
+
+/* ---- Magnifying glass ---- */
+.loupe {
+  position: fixed;
+  z-index: 18;
+  touch-action: none;
+  cursor: grab;
+}
+
+.loupe-glass {
+  position: relative;
+  overflow: hidden;
+  border: 0 solid #fff;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5), 0 10px 34px rgba(0, 0, 0, 0.5);
+}
+
+.paper-night .loupe-glass,
+.paper-night.loupe .loupe-glass {
+  background: #1a1a1a;
+}
+
+.loupe canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.loupe-grip {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: fit-content;
+  margin: 6px auto 0;
+  padding: 0 2px 0 12px;
+  border-radius: 22px;
+  background: var(--bar-2);
+  color: var(--text);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+}
+
+/* ---- Paper ---- */
+.print-sheets {
+  display: none;
+}
+
+@media print {
+  html,
+  body {
+    position: static !important;
+    height: auto !important;
+    overflow: visible !important;
+    background: #fff !important;
+  }
+
+  /* The app itself is never printed, only the pages prepared for it. */
+  body > :not(.print-sheets) {
+    display: none !important;
+  }
+
+  .print-sheets {
+    display: block;
+  }
+
+  .print-sheets img {
+    display: block;
+    width: 100vw;
+    height: 100vh;
+    object-fit: contain;
+    break-after: page;
+    break-inside: avoid;
+  }
+
+  .print-sheets img:last-child {
+    break-after: auto;
+  }
+}
+
+.only-narrow {
+  display: none;
+}
+
+@media (max-width: 480px) {
+  .only-narrow {
+    display: block;
+  }
+
+  .icon-btn.not-narrow {
+    display: none;
+  }
+}

@@ -5,10 +5,34 @@ import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 
 /**
- * Minimal offline support without a service-worker toolkit: after the build,
- * list every emitted file and write a small cache-first service worker that
- * precaches them. The big, rarely needed CJK character maps are cached lazily.
+ * Minimal offline support without a service-worker toolkit: list every file of
+ * a build and write a small cache-first service worker that precaches them. The
+ * big, rarely needed CJK character maps are cached lazily.
  */
+export function writeServiceWorker(outDir: string, template = 'src/sw.template.js') {
+  const files: string[] = [];
+  const walk = (dir: string) => {
+    for (const name of readdirSync(dir)) {
+      const full = join(dir, name);
+      if (statSync(full).isDirectory()) walk(full);
+      else files.push(relative(outDir, full).split(sep).join('/'));
+    }
+  };
+  walk(outDir);
+  const precache = files
+    .filter((f) => f !== 'sw.js' && !f.endsWith('.map') && !f.startsWith('pdfjs/cmaps/'))
+    .sort();
+  const hash = createHash('sha256');
+  for (const f of precache) hash.update(f).update(readFileSync(join(outDir, f)));
+  const version = hash.digest('hex').slice(0, 12);
+  writeFileSync(
+    join(outDir, 'sw.js'),
+    readFileSync(template, 'utf8')
+      .replace('__VERSION__', version)
+      .replace('"__PRECACHE__"', JSON.stringify(precache, null, 1)),
+  );
+}
+
 function offlineServiceWorker(): Plugin {
   let outDir = 'dist';
   return {
@@ -18,28 +42,7 @@ function offlineServiceWorker(): Plugin {
       outDir = config.build.outDir;
     },
     closeBundle() {
-      const files: string[] = [];
-      const walk = (dir: string) => {
-        for (const name of readdirSync(dir)) {
-          const full = join(dir, name);
-          if (statSync(full).isDirectory()) walk(full);
-          else files.push(relative(outDir, full).split(sep).join('/'));
-        }
-      };
-      walk(outDir);
-      const precache = files
-        .filter((f) => f !== 'sw.js' && !f.endsWith('.map') && !f.startsWith('pdfjs/cmaps/'))
-        .sort();
-      const hash = createHash('sha256');
-      for (const f of precache) hash.update(f).update(readFileSync(join(outDir, f)));
-      const version = hash.digest('hex').slice(0, 12);
-      const template = readFileSync('src/sw.template.js', 'utf8');
-      writeFileSync(
-        join(outDir, 'sw.js'),
-        template
-          .replace('__VERSION__', version)
-          .replace('"__PRECACHE__"', JSON.stringify(precache, null, 1)),
-      );
+      writeServiceWorker(outDir);
     },
   };
 }

@@ -107,7 +107,9 @@ function sweep() {
       .get(scoreId)
       ?.then((doc) => doc.getPage(Number(key.slice(at + 1))))
       // If the page is being drawn right now, PDF.js lets go by itself once that is done.
-      .then((page) => void (holds.has(key) || page.cleanup()))
+      .then((page) => {
+        if (!holds.has(key)) page.cleanup();
+      })
       .catch(() => {});
   }
 }

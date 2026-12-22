@@ -151,7 +151,7 @@ export function ScrollViewer({ scoreId }: { scoreId: string }) {
     el.scrollLeft = a.px - a.fx;
     el.scrollTop = a.py - a.fy;
     setTop(el.scrollTop);
-  }, [zoom]);
+  }, [zoom, scoreId]);
 
   // When the column is laid out afresh (page sizes arrive, the screen turns), work out the pages to draw from where it really is.
   useLayoutEffect(() => {

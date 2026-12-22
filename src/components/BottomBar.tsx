@@ -104,8 +104,9 @@ export function BottomBar() {
   const scrubRef = useRef<number | null>(null);
 
   // A drag can end anywhere on screen, so listen for the release on the window.
+  const scrubbing = scrub !== null;
   useEffect(() => {
-    if (scrub === null) return;
+    if (!scrubbing) return;
     const end = () => {
       dragging.current = false;
       if (scrubRef.current !== null) goTo(scrubRef.current);
@@ -118,7 +119,7 @@ export function BottomBar() {
       window.removeEventListener('pointerup', end);
       window.removeEventListener('pointercancel', end);
     };
-  }, [scrub === null, goTo]);
+  }, [scrubbing, goTo]);
 
   if (!score || !scoreId) return null;
 

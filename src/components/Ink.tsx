@@ -2,6 +2,7 @@ import { memo } from 'react';
 import { TEXT_LINE, hasPressure, inkOutline, pathD, polygonD, polylineD } from '../geometry';
 import { STAMP_BY_KIND, stampFontCss, stampStrokeWidth } from '../stamps';
 import type { Item, StrokeItem } from '../types';
+import { ErrorBoundary } from './ErrorBoundary';
 
 /**
  * The outline of each stroke, worked out once. A marking is never changed in place (an edit makes
@@ -25,7 +26,11 @@ export function warmInk(items: Item[]) {
     const until = performance.now() + 6;
     for (; i < items.length && performance.now() < until; i++) {
       const item = items[i];
-      if (item.type === 'stroke') strokeD(item);
+      try {
+        if (item.type === 'stroke') strokeD(item);
+      } catch {
+        // A damaged marking: the page says so when it is turned to.
+      }
     }
     if (i < items.length) setTimeout(step, 16);
   };
@@ -92,8 +97,16 @@ export const ItemView = memo(function ItemView({ item }: { item: Item }) {
 
 const isHighlight = (item: Item) => item.type === 'stroke' && item.tool === 'highlighter';
 
-/** Read-only markings for a page, as used by the page overview. */
-export function StaticInk({ items, w, h }: { items: Item[]; w: number; h: number }) {
+/** Read-only markings for a page, as used by the page overview. A damaged one leaves the page there without them. */
+export function StaticInk(props: { items: Item[]; w: number; h: number }) {
+  return (
+    <ErrorBoundary fallback={null} retryOn={[props.items]}>
+      <DrawnInk {...props} />
+    </ErrorBoundary>
+  );
+}
+
+function DrawnInk({ items, w, h }: { items: Item[]; w: number; h: number }) {
   return (
     <>
       <svg className="ink ink-highlight" viewBox={`0 0 ${w} ${h}`} aria-hidden="true">

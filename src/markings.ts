@@ -1,12 +1,16 @@
+import { checkBookmark, checkLayer, checkLink, checkList, checkPage, checkPlace, checkRecord, isFields, leftOut } from './check';
 import * as db from './db';
 import { saveFile } from './files';
 import { useStore } from './store';
 import { layerOf, layersOf, uid, type Bookmark, type Item, type JumpLink, type Place, type Score } from './types';
 
+/** The newest kind of markings file this version can read in full. */
+const VERSION = 1;
+
 /** A file of markings only, to send to someone who has the same PDF (a stand partner, a student). */
 interface MarkingsFile {
   app: 'volti-markings';
-  version: 1;
+  version: typeof VERSION;
   scoreName: string;
   pageCount: number;
   /** SHA-256 of the PDF, to warn when the other copy is a different edition. */
@@ -41,7 +45,7 @@ export async function shareMarkings(score: Score): Promise<number> {
     .sort((a, b) => a.page - b.page);
   const file: MarkingsFile = {
     app: 'volti-markings',
-    version: 1,
+    version: VERSION,
     scoreName: score.name,
     pageCount: score.pageCount,
     fingerprint: await fingerprint(score.id),
@@ -60,6 +64,8 @@ export interface ImportResult {
   markings: number;
   layers: string[];
   otherEdition: boolean;
+  /** What was left out and why, to add to the message. Empty when everything came across. */
+  notes: string;
 }
 
 /**
@@ -67,52 +73,78 @@ export interface ImportResult {
  * new layer of its own, so it can be hidden or deleted without touching yours.
  */
 export async function importMarkings(score: Score, file: File): Promise<ImportResult> {
-  let data: MarkingsFile;
+  let data: unknown;
   try {
     data = JSON.parse(await file.text());
   } catch {
-    throw new Error('This file is not a Volti markings file.');
+    throw new Error('This file is not a Volti markings file, or it is incomplete.');
   }
-  if (data?.app !== 'volti-markings' || !Array.isArray(data.pages)) throw new Error('This file is not a Volti markings file.');
+  if (!isFields(data) || data.app !== 'volti-markings') throw new Error('This file is not a Volti markings file.');
+  const newer = typeof data.version === 'number' && data.version > VERSION;
+  if (!Array.isArray(data.pages) || typeof data.pageCount !== 'number') {
+    throw new Error(newer ? 'This file was made with a newer version of Volti and cannot be read by this one. Update Volti, then import it again.' : 'This markings file is damaged and cannot be read.');
+  }
   if (data.pageCount !== score.pageCount) {
     throw new Error(`These markings are for a ${data.pageCount}-page score; this one has ${score.pageCount} pages.`);
   }
   const mine = await fingerprint(score.id);
   const otherEdition = !!(data.fingerprint && mine && data.fingerprint !== mine);
 
-  const s = useStore.getState();
+  const n = score.pageCount;
+  const theirs = checkList(data.layers, checkLayer);
+  const pages = checkList(data.pages, (p) => checkRecord(p, n));
+  const theirBookmarks = checkList(data.bookmarks, checkBookmark(n));
+  const theirLinks = checkList(data.links, checkLink(n));
+  const theirPlaces = checkList(data.places, checkPlace(n));
+  const theirCuts = checkList(data.cutPages, checkPage(n));
+  const damaged = [pages, theirBookmarks, theirLinks, theirPlaces, theirCuts].reduce((sum, list) => sum + list.bad, 0) + pages.good.reduce((sum, p) => sum + p.bad, 0);
+  const unknown = pages.good.reduce((sum, p) => sum + p.newer.length, 0);
+  const markings = pages.good.reduce((sum, p) => sum + p.items.length, 0);
+
+  // Markings that belong to none of the file's layers go on its first one.
+  if (!theirs.good.length && markings) theirs.good.push({ id: '', name: 'Markings', visible: true });
+  const current = useStore.getState().scores[score.id];
+  const layers = [...layersOf(current)];
   const map = new Map<string, string>();
   const names: string[] = [];
-  for (const layer of data.layers) {
-    const name = `${layer.name} (imported)`;
-    map.set(layer.id, s.addLayer(score.id, name));
-    names.push(name);
+  for (const layer of theirs.good) {
+    const added = { id: uid(), name: `${layer.name.trim() || 'Markings'} (imported)`, visible: true };
+    map.set(layer.id, added.id);
+    names.push(added.name);
+    layers.push(added);
   }
-  let count = 0;
-  for (const { page, items } of data.pages) {
-    if (page < 1 || page > score.pageCount) continue;
-    const existing = await db.getItems(score.id, page);
+  const records = new Map((await db.getAllItems(score.id)).map((r) => [r.page, r.items]));
+  for (const { page, items } of pages.good) {
     const added = items.map((i) => ({ ...i, id: uid(), layer: map.get(layerOf(i)) ?? map.values().next().value }));
-    count += added.length;
-    await db.putItems(score.id, page, [...existing, ...added]);
+    records.set(page, [...(records.get(page) ?? []), ...added]);
   }
   // Bookmarks and jump links that are not already here.
-  const current = useStore.getState().scores[score.id];
   const bookmarks = [...current.bookmarks];
-  for (const b of data.bookmarks ?? []) {
+  for (const b of theirBookmarks.good) {
     if (!bookmarks.some((x) => x.page === b.page && x.title === b.title)) bookmarks.push({ ...b, id: uid() });
   }
   const links = [...current.links];
-  for (const l of data.links ?? []) {
+  for (const l of theirLinks.good) {
     if (!links.some((x) => x.from.page === l.from.page && Math.hypot(x.from.x - l.from.x, x.from.y - l.from.y) < 4)) links.push({ ...l, id: uid() });
   }
   const places = [...(current.places ?? [])];
-  for (const p of data.places ?? []) {
+  for (const p of theirPlaces.good) {
     if (!places.some((x) => x.page === p.page && x.label === p.label)) places.push({ ...p, id: uid() });
   }
-  const cutPages = [...new Set([...(current.cutPages ?? []), ...(data.cutPages ?? [])])];
-  await db.putScore({ ...useStore.getState().scores[score.id], bookmarks: bookmarks.sort((a, b) => a.page - b.page), links, places, cutPages });
-  // Reload so the new markings show.
+  const cutPages = [...new Set([...(current.cutPages ?? []), ...theirCuts.good])];
+  // In one go, so a file that does not fit in storage leaves nothing half added.
+  try {
+    await db.replaceScores([
+      {
+        score: { ...current, layers, bookmarks: bookmarks.sort((a, b) => a.page - b.page), links, places, cutPages },
+        records: [...records].map(([page, items]) => ({ page, items })),
+      },
+    ]);
+  } catch {
+    throw new Error('The markings could not be saved, so none were added. Check that the device has free space.');
+  }
+  // Reload so the new markings show. Undoing a step from before would take them away again, so those steps go.
   await useStore.getState().reloadLibrary();
-  return { markings: count, layers: names, otherEdition };
+  useStore.setState((s) => ({ history: Object.fromEntries(Object.entries(s.history).filter(([id]) => id !== score.id)) }));
+  return { markings, layers: names, otherEdition, notes: (newer ? ' The file was made with a newer version of Volti.' : '') + leftOut(damaged, unknown) };
 }
