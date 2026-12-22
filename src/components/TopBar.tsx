@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { failureText } from '../failure';
 import { usePresence } from '../presence';
 import { guardScroll, startReorder } from '../reorder';
 import { useStore } from '../store';
@@ -78,7 +79,7 @@ function MoreMenu({ onClose, closing }: { onClose(): void; closing: boolean }) {
       onClose();
     } catch (error) {
       const failed = how === 'print' ? 'Printing failed' : 'Export failed';
-      showToast(error instanceof Error ? `${failed}: ${error.message}` : `${failed}.`);
+      showToast(failureText(error, error instanceof Error ? `${failed}: ${error.message}` : `${failed}.`));
     } finally {
       setWorking(null);
     }
