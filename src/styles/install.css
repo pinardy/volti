@@ -1,1 +1,124 @@
 /* ---- The card about keeping Volti on the Home Screen, and how safe the library is ---- */
+.install-card {
+  margin: 2px 0 18px;
+  padding: 14px 16px 16px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--blue);
+  border-radius: 10px;
+  background: var(--bar-2);
+}
+
+.install-card h3 {
+  margin: 0 0 6px;
+  font: italic 21px/1.25 var(--score);
+}
+
+.install-card p,
+.install-card ol {
+  margin: 0 0 14px;
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+.install-card ol {
+  display: grid;
+  gap: 6px;
+  padding-left: 1.3em;
+}
+
+.install-card strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.welcome .install-card {
+  width: 100%;
+  max-width: 620px;
+  margin: 34px 0 0;
+}
+
+.kept-line {
+  display: flex;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.backup-row .kept-line,
+.backup-row .kept-line p {
+  margin: 0;
+}
+
+.backup-row .kept-line {
+  margin-top: 12px;
+}
+
+.kept-line svg {
+  flex: none;
+  color: var(--warn);
+}
+
+.kept-line.is-kept svg {
+  color: var(--blue-soft);
+}
+
+.kept-line .btn {
+  color: var(--text);
+  margin-top: 10px;
+}
+
+/* Centred by its margins: content taller than the screen would be cut off at the top by centring it as a whole. */
+.welcome {
+  justify-content: flex-start;
+  overflow-y: auto;
+}
+
+.welcome > * {
+  flex: none;
+}
+
+.welcome > :first-child {
+  margin-top: auto;
+}
+
+.welcome > :last-child {
+  margin-bottom: auto;
+}
+
+/* ---- The welcome screen with an empty library ---- */
+.welcome-first {
+  align-items: center;
+  text-align: center;
+}
+
+.welcome-first h1,
+.welcome-first p {
+  text-wrap: balance;
+}
+
+.welcome-first p {
+  max-width: 500px;
+}
+
+.welcome-first .welcome-actions {
+  justify-content: center;
+}
+
+.welcome-tips {
+  min-height: 44px;
+  margin-top: 18px;
+  padding: 0 16px;
+  color: var(--muted);
+  text-decoration: underline;
+  text-decoration-color: var(--line);
+  text-underline-offset: 5px;
+}
+
+@media (max-width: 560px) {
+  .welcome-first .welcome-actions {
+    flex-direction: column;
+    width: 100%;
+    max-width: 320px;
+  }
+}

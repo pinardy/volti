@@ -1,7 +1,10 @@
 import { pickPdfs } from '../files';
 import { usePaper } from '../paper';
+import { openSample } from '../sample';
 import { useStore } from '../store';
 import { Cover } from './Cover';
+import { InstallCard } from './InstallCard';
+import { showBackup } from './LibraryPanel';
 
 const STAFF = (
   <svg viewBox="0 0 320 90" className="welcome-staff" aria-hidden="true">
@@ -24,15 +27,24 @@ export function Welcome() {
 
   if (!recent.length) {
     return (
-      <div className="welcome">
+      <div className="welcome welcome-first">
         {STAFF}
         <h1>Nothing on the stand yet</h1>
-        <p>Add your PDF parts and scores. Each one opens in its own tab, and everything is kept on this tablet so it works without a connection.</p>
+        <p>Add your PDF parts and scores. Each one opens in its own tab, and everything is kept on this device so it works without a connection.</p>
         <div className="welcome-actions">
           <button className="btn btn-primary btn-large" onClick={pickPdfs}>
             Add PDFs
           </button>
+          <button className="btn btn-large" onClick={() => void openSample()}>
+            Try a sample score
+          </button>
+          <button className="btn btn-large" onClick={() => setPanel('scan')}>
+            Scan paper music
+          </button>
         </div>
+        <button className="welcome-tips" onClick={() => setPanel('tips')}>
+          Tips
+        </button>
       </div>
     );
   }
@@ -59,6 +71,7 @@ export function Welcome() {
           Add PDFs
         </button>
       </div>
+      <InstallCard onBackUp={showBackup} />
     </div>
   );
 }
