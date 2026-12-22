@@ -237,7 +237,7 @@ function MoreMenu({ onClose, closing, byKeyboard }: { onClose(): void; closing: 
           </button>
           {choice('layout', 'Layout', 'Layout', LAYOUTS)}
           {toggle('twoPages', 'Two pages in landscape')}
-          {toggle('continueTabs', 'Carry on into the next tab', 'After the last page the next score opens')}
+          {toggle('continueTabs', 'Carry on into the next tab', 'At the end, turn twice for the next score')}
           {toggle('autoHideBars', 'Hide the bars when you turn', 'Tap the middle to bring them back')}
           {switchItem(faceTurns, 'Turn pages with your head', 'Right or left. Uses the front camera', () => {
             setFaceTurns(!faceTurns);

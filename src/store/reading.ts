@@ -1,9 +1,9 @@
 import { carriesOn } from '../carry';
 import { scrollBus } from '../gestures';
 import { moment } from '../hints';
-import { firstPlayed, pageKey, turned } from '../turning';
+import { firstPlayed, OFFER_MS, pageKey, pastEnd, scoreBeyond, turned, type PastEnd } from '../turning';
 import { layersOf, type PagePoint, type Position } from '../types';
-import type { Get, Slice } from './state';
+import type { Get, Set, Slice } from './state';
 
 /** Tells whether the last bars of a page are carried over to the next, for a score's pages whose markings are loaded (those on screen and next to them). */
 export const carriedIn = (get: Get, scoreId: string) => (page: number) => {
@@ -11,6 +11,12 @@ export const carriedIn = (get: Get, scoreId: string) => (page: number) => {
   const hidden = new Set(layersOf(scores[scoreId] ?? {}).filter((l) => !l.visible).map((l) => l.id));
   return carriesOn(items[pageKey(scoreId, page)], hidden).length > 0;
 };
+
+/** Take back the offer to carry on into the next score, and its message with it if that is still up. */
+export function withdrawOffer(set: Set, get: Get) {
+  const { offered, toast } = get();
+  if (offered) set({ offered: null, toast: toast?.at === offered.at ? null : toast });
+}
 
 export interface ReadingSlice {
   positions: Record<string, Position>;
@@ -23,7 +29,9 @@ export interface ReadingSlice {
   goTo(page: number): void;
   /** Turn the page. Hides the bars when that setting is on, unless `keepBars` (a turn made from the bars themselves). */
   turn(dir: 1 | -1, keepBars?: boolean): void;
-  /** Carry on into the neighbouring tab (at the end or start of a score). */
+  /** A turn past the end of the score that was answered with the name of the next one: another the same way goes there. For this visit only, and only while that page is up. */
+  offered: PastEnd | null;
+  /** Carry on into the neighbouring tab (at the end or start of a score). The first turn there only says what comes next, the second goes. */
   continueTab(dir: 1 | -1): void;
   setSpread(spread: boolean): void;
   /** Go to a page and point out a spot on it. */
@@ -34,6 +42,7 @@ export const readingSlice: Slice<ReadingSlice> = (set, get, { saveScore }) => ({
   positions: {},
   spread: false,
   flash: null,
+  offered: null,
 
   setPosition(scoreId, position) {
     const score = get().scores[scoreId];
@@ -53,6 +62,8 @@ export const readingSlice: Slice<ReadingSlice> = (set, get, { saveScore }) => ({
   turn(dir, keepBars) {
     const { activeId, scores, positions, spread, settings } = get();
     if (!activeId) return;
+    // Turning the other way is no answer to an offer to carry on, even where it leaves the page as it is (in the scrolling layout, or a score of one page).
+    if (get().offered?.dir === -dir) withdrawOffer(set, get);
     moment('turn');
     // Going back with the bars up is a pause as well, for those who never hide them.
     if (dir < 0 && get().barsVisible) moment('pause');
@@ -68,30 +79,27 @@ export const readingSlice: Slice<ReadingSlice> = (set, get, { saveScore }) => ({
   },
 
   continueTab(dir) {
-    const { activeId, scores, settings, tabs, run } = get();
+    const { activeId, scores, settings } = get();
     if (!activeId || !settings.continueTabs) return;
-    // In a setlist, follow its order (repeats included) rather than the tabs.
-    if (run) {
-      let at = run.order[run.at] === activeId ? run.at : run.order.indexOf(activeId);
-      if (at >= 0) {
-        let next = at + dir;
-        while (run.order[next] && !tabs.includes(run.order[next])) next += dir;
-        const nextId = run.order[next];
-        if (!nextId) return;
-        at = next;
-        set({ run: { ...run, at } });
-        get().setPosition(nextId, { page: firstPlayed(scores[nextId], dir), half: false });
-        get().setActive(nextId);
-        const again = run.order.slice(0, at).includes(nextId);
-        get().showToast(again ? `${scores[nextId].name} (again)` : scores[nextId].name);
-        return;
-      }
+    const next = scoreBeyond(activeId, dir, get().tabs, get().run);
+    if (!next) return;
+    const name = next.again ? `${scores[next.id].name} (again)` : scores[next.id].name;
+    const turn: PastEnd = { from: activeId, to: next.id, dir, at: Date.now() };
+    const answer = pastEnd(get().offered, turn);
+    if (answer === 'ignore') return;
+    if (answer === 'say') {
+      // Someone who taps twice, unsure that the first tap was felt, would land in another piece. So the first turn only says what the second will do.
+      const here = scores[activeId].name;
+      const text = dir === 1 ? `End of ${here}. Turn again for ${name}.` : `Start of ${here}. Turn back again for ${name}.`;
+      set({ offered: turn, toast: { text, at: turn.at, ms: OFFER_MS } });
+      return;
     }
-    const nextId = tabs[tabs.indexOf(activeId) + dir];
-    if (!nextId) return;
-    get().setPosition(nextId, { page: firstPlayed(scores[nextId], dir), half: false });
-    get().setActive(nextId);
-    get().showToast(scores[nextId].name);
+    set({ offered: null });
+    const { run } = get();
+    if (run && next.runAt !== undefined) set({ run: { ...run, at: next.runAt } });
+    get().setPosition(next.id, { page: firstPlayed(scores[next.id], dir), half: false });
+    get().setActive(next.id);
+    get().showToast(name);
   },
 
   setSpread(spread) {

@@ -51,9 +51,27 @@
   background: var(--warn);
 }
 
+/* How far the card, and the beat that stands in for it, sit above the foot of the screen. A message that has to stay clear of them reckons with it too. */
+.app {
+  --tools-bottom: calc(62px + env(safe-area-inset-bottom));
+}
+
+.app.bars-off {
+  --tools-bottom: calc(12px + env(safe-area-inset-bottom));
+}
+
+/* A palette along the bottom edge has that strip of the screen: the beat and the card sit above it. */
+.app:has(.palette-bottom) {
+  --tools-bottom: calc(124px + env(safe-area-inset-bottom));
+}
+
+.app.bars-off:has(.palette-bottom) {
+  --tools-bottom: calc(76px + env(safe-area-inset-bottom));
+}
+
 .tools-card {
   position: fixed;
-  bottom: calc(62px + env(safe-area-inset-bottom));
+  bottom: var(--tools-bottom);
   left: max(12px, env(safe-area-inset-left));
   z-index: 10;
   width: min(340px, calc(100vw - 24px));
@@ -63,8 +81,24 @@
   box-shadow: 0 14px 40px rgba(0, 0, 0, 0.55);
 }
 
-.bars-off .tools-card {
-  bottom: calc(12px + env(safe-area-inset-bottom));
+/* A message must not lie over the open card, least of all over Start. Where there is room beside the card it goes there, at its usual height. */
+@media (min-width: 720px) {
+  .app:has(.tools-card:not([hidden])) .toast {
+    right: 12px;
+    left: calc(max(12px, env(safe-area-inset-left)) + 352px);
+  }
+
+  .app:has(.tools-card:not([hidden])) .toast span {
+    max-width: min(520px, 100%);
+  }
+}
+
+/* On a narrow screen the card leaves no room beside it, so the message goes above it. The card lies over the tour's low card too, so this holds there as well. */
+@media (max-width: 719.98px) {
+  .app:has(.tools-card:not([hidden])) .toast,
+  .app:has(.tools-card:not([hidden])):has(.tour-card.is-low) .toast {
+    bottom: calc(var(--tools-bottom) + var(--tools-height, 0px) + 10px);
+  }
 }
 
 .tools-head {
@@ -170,7 +204,7 @@
 /* The beat on its own, where the card was, while the metronome runs with the card closed. */
 .beat-strip {
   position: fixed;
-  bottom: calc(62px + env(safe-area-inset-bottom));
+  bottom: var(--tools-bottom);
   left: max(12px, env(safe-area-inset-left));
   z-index: 10;
   display: flex;
@@ -183,21 +217,6 @@
   background: var(--bar-2);
   color: var(--muted);
   box-shadow: 0 8px 26px rgba(0, 0, 0, 0.5);
-}
-
-.bars-off .beat-strip {
-  bottom: calc(12px + env(safe-area-inset-bottom));
-}
-
-/* A palette along the bottom edge has that strip of the screen: the beat and the card sit above it. */
-.app:has(.palette-bottom) .beat-strip,
-.app:has(.palette-bottom) .tools-card {
-  bottom: calc(124px + env(safe-area-inset-bottom));
-}
-
-.bars-off:has(.palette-bottom) .beat-strip,
-.bars-off:has(.palette-bottom) .tools-card {
-  bottom: calc(76px + env(safe-area-inset-bottom));
 }
 
 .beat-strip .beats {

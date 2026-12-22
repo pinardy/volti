@@ -8,7 +8,7 @@ import { layersSlice } from './layers';
 import { librarySlice } from './library';
 import { markingsSlice } from './markings';
 import { PEN_KEYS, penSlice } from './pen';
-import { carriedIn, readingSlice } from './reading';
+import { carriedIn, readingSlice, withdrawOffer } from './reading';
 import { setlistsSlice } from './setlists';
 import { tabsSlice } from './tabs';
 import { createShared, flushDeletes } from './shared';
@@ -61,6 +61,15 @@ useStore.subscribe((state, previous) => {
 // What is selected belongs to the score on screen: otherwise Delete would reach a score that is out of sight.
 useStore.subscribe(({ activeId, selection }) => {
   if (selection && selection.scoreId !== activeId) useStore.setState({ selection: null });
+});
+
+// An offer to carry on into the next score is made on the last page (or the first): it ends when another page or another score comes up.
+useStore.subscribe((state, previous) => {
+  const { offered } = state;
+  if (!offered || offered !== previous.offered) return;
+  const here = state.positions[offered.from];
+  const before = previous.positions[offered.from];
+  if (state.activeId !== offered.from || here?.page !== before?.page || here?.half !== before?.half) withdrawOffer(useStore.setState, useStore.getState);
 });
 
 // Leaving the page ends the chance to undo a deletion, so finish any that are waiting.
