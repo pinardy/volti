@@ -133,4 +133,8 @@ describe('how long a message stays', () => {
     for (const { text } of Object.values(HINTS)) expect(toastMs({ text })).toBe(7000);
     expect(toastMs({ text: 'x'.repeat(1000) })).toBe(12_000);
   });
+  it('is as long as it is told to be, when what it says holds for that long', () => {
+    expect(toastMs({ text: 'Turn again', ms: 8000 })).toBe(8000);
+    expect(toastMs({ text: 'x'.repeat(1000), ms: 8000 })).toBe(8000);
+  });
 });
