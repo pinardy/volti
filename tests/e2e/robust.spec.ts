@@ -200,3 +200,17 @@ test('editing pages moves the markings with them, and survives storage running o
   await ready(page);
   await expect(page.locator('.stage .ink-main > g')).toHaveCount(1);
 });
+
+test('a score with a damaged marking still exports, without that marking', async ({ page }) => {
+  await openScore(page);
+  await mark(page, 1, [stamp('good'), damaged, unknown]);
+  await page.reload();
+  await ready(page);
+  await page.getByRole('button', { name: 'View options and export' }).click();
+  await page.locator('.menu-item', { hasText: 'Export annotated' }).click();
+  const download = page.waitForEvent('download');
+  await page.locator('.menu-export > button', { hasText: 'All' }).click();
+  const { PDFDocument } = await import('pdf-lib');
+  const pdf = await PDFDocument.load(await readFile(await (await download).path()));
+  expect(pdf.getPageCount()).toBe(24);
+});

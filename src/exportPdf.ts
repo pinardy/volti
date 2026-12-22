@@ -25,6 +25,7 @@ import {
   type PDFOperator,
   type PDFPage,
 } from 'pdf-lib';
+import { checkItems } from './check';
 import { getAllItems, getFile } from './db';
 import { saveFile } from './files';
 import { TEXT_LINE, hasPressure, inkOutline } from './geometry';
@@ -112,7 +113,8 @@ export async function buildAnnotatedPdf(score: Score, range?: PageRange): Promis
   // Only the layers that are showing go into the copy.
   const hidden = new Set(layersOf(score).filter((l) => !l.visible).map((l) => l.id));
 
-  const records = (await getAllItems(score.id)).map(({ page, items }) => ({ page, items }));
+  // One damaged marking must not stop the rest of the score from being exported or printed.
+  const records = (await getAllItems(score.id)).map(({ page, items }) => ({ page, items: checkItems(items).items }));
   for (const page of score.cutPages ?? []) if (!records.some((r) => r.page === page)) records.push({ page, items: [] });
   for (const record of records) {
     const page = pages[record.page - 1];
