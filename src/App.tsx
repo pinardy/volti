@@ -26,8 +26,10 @@ import { startHints, toastMs } from './hints';
 import { receiveFiles } from './openWith';
 import { usePresence } from './presence';
 import { takesColour, useStore } from './store';
+import { isImporting } from './store/importing';
 import { useTour } from './tour';
 import { TOOL_KEYS } from './types';
+import { reloadForUpdate, startUpdates, UPDATE_TEXT } from './update';
 import { useSeamlessSwitch } from './viewerSwap';
 
 /** Performance lock: a small lock in the corner. Press and hold it to unlock, so a stray tap cannot. */
@@ -227,6 +229,27 @@ function useHints() {
   );
 }
 
+/** Says once that a new version is ready. The menu and the welcome screen go on offering it. */
+function useUpdates() {
+  useEffect(
+    () =>
+      startUpdates({
+        free() {
+          const s = useStore.getState();
+          if (!s.ready || document.visibilityState !== 'visible' || useTour.getState().step) return false;
+          if (s.locked || s.panel || s.toolsOpen || s.toolsBusy || s.openNote || s.pendingLink || s.importing || s.passwordAsk || isImporting()) return false;
+          // Not while marking or with the magnifying glass. With the bars gone the music goes on, and the first-run picture comes first.
+          if (s.activeId && (s.annotating || s.loupe || !s.barsVisible || !s.gestureHintSeen)) return false;
+          if (document.querySelector('.menu') || document.activeElement?.closest('input:not([type="range"]), textarea, select')) return false;
+          // No message is cut short, least of all a hint, which is never shown again.
+          return !s.toast || Date.now() - s.toast.at >= toastMs(s.toast);
+        },
+        show: () => useStore.getState().showToast(UPDATE_TEXT, { label: 'Reload', run: reloadForUpdate }),
+      }),
+    [],
+  );
+}
+
 /** With the bars hidden, each page turn briefly shows where you are in the piece. */
 function PageFlash() {
   const page = useStore((s) => (s.activeId ? s.positions[s.activeId]?.page : undefined));
@@ -294,6 +317,7 @@ export default function App() {
   const toolsBusy = useStore((s) => s.toolsBusy);
   useTheme();
   useHints();
+  useUpdates();
   const pendingLink = useStore((s) => s.pendingLink);
   const locked = useStore((s) => s.locked);
   // Back closes what was opened last: see back.ts. Without a score or under the lock there are no tools to put away.

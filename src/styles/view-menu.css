@@ -23,6 +23,13 @@
   border-top: 1px solid var(--line);
 }
 
+/* Only while a new version waits. */
+.more-menu .menu-update {
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--line);
+  border-radius: 9px 9px 0 0;
+}
+
 /* No room for both at once: the other settings take the place of the first level. */
 @media (max-width: 719.98px) {
   .more-menu:not(.is-deeper) .menu-rest,
