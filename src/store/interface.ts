@@ -9,7 +9,11 @@ export interface ToastAction {
 
 type Panel = 'library' | 'search' | 'marks' | 'overview' | 'crop' | 'scan' | 'layers' | 'pages' | 'goto' | 'flags' | 'tips' | null;
 
+/** What hintStylusOnly has said: how often in this visit, and the last time. */
 let stylusHints = 0;
+let stylusHint: State['toast'] = null;
+/** The message can be read and its button reached for this long (see Toast in App.tsx). */
+const HINT_MS = 7000;
 
 export interface InterfaceSlice {
   settings: Settings;
@@ -41,8 +45,10 @@ export interface InterfaceSlice {
   setOpenNote(note: State['openNote']): void;
   setLoupe(on: boolean): void;
   showToast(text: string, action?: ToastAction): void;
-  /** Explain why a finger left no mark (shown a few times at most, and never once a stylus is in use). */
+  /** Explain why a finger left no mark, and offer to change that (a few times at most). Not for someone with a stylus: see annotation/stylus.ts. */
   hintStylusOnly(): void;
+  /** A stylus is at work after all: take the offer away before the resting hand finds it. */
+  dropStylusHint(): void;
   dismissGestureHint(): void;
   setLocked(locked: boolean): void;
   setFaceTurns(on: boolean): void;
@@ -110,9 +116,24 @@ export const interfaceSlice: Slice<InterfaceSlice> = (set, get, { keeper }) => (
   },
 
   hintStylusOnly() {
-    if (stylusHints >= 3) return;
+    // While it is up, another stroke must not swap the button under the finger that goes for it, nor use up a turn.
+    const up = !!stylusHint && get().toast === stylusHint && Date.now() - stylusHint.at < HINT_MS;
+    if (up || stylusHints >= 3) return;
     stylusHints += 1;
-    get().showToast('Only a stylus marks the page. To draw with a finger too, tap ⋯ on the palette and turn on Draw with a finger.');
+    get().showToast('Drawing with a finger is off.', {
+      label: 'Turn on',
+      run() {
+        // Now they know: turning it off again later is a choice, not a puzzle.
+        stylusHints = 3;
+        get().updateSettings({ stylusOnly: false });
+        get().showToast('Your finger draws now. To go back, tap ⋯ on the palette and turn off Draw with a finger.');
+      },
+    });
+    stylusHint = get().toast;
+  },
+
+  dropStylusHint() {
+    if (stylusHint && get().toast === stylusHint) set({ toast: null });
   },
 
   dismissGestureHint() {
