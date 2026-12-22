@@ -2,13 +2,16 @@ import { memo, useEffect, useMemo, useRef, useState, type PointerEvent as ReactP
 import { gestures } from '../gestures';
 import { bounds, eraseFromStroke, hits, textWidth, recogniseShape, stretchShape, type Recognised, inkOutline, itemsInLasso, pathD, polygonD, polylineD, shapePoints, unionBounds, type Box } from '../geometry';
 import { loadDoc } from '../pdf';
+import { nextLabel, placeName } from '../places';
 import { ERASER_RADII, HIGHLIGHT_WIDTHS, MEDIUM, NOTE_SIZE, PEN_WIDTHS, STAMP_SIZES, TEXT_SIZES, moveItem, pageKey, scaleItem, useStore } from '../store';
-import { DEFAULT_LAYER, layerOf, layersOf, scaleMarks, uid, type ImageItem, type Item, type JumpLink, type StrokeItem } from '../types';
+import { DEFAULT_LAYER, layerOf, layersOf, scaleMarks, uid, wholeCut, type Flag, type ImageItem, type Item, type JumpLink, type Place, type StrokeItem } from '../types';
 import { Icon } from './Icon';
 import { ItemView, isHighlight } from './Ink';
 
 const NO_ITEMS: Item[] = [];
 const NO_LINKS: JumpLink[] = [];
+const NO_PLACES: Place[] = [];
+const NO_FLAGS: Flag[] = [];
 
 type Gesture =
   /** still: where the pointer last came to rest, on screen. snap: held still at the end of a shape, which made it a clean one; x and y are where the pen was then. */
@@ -17,7 +20,8 @@ type Gesture =
   | { kind: 'erase'; pointerId: number; part: boolean; working: Item[]; changed: boolean; byButton: boolean }
   | { kind: 'shape'; pointerId: number; x0: number; y0: number; points: number[] }
   | { kind: 'lasso'; pointerId: number; points: number[] }
-  | { kind: 'snip'; pointerId: number; x0: number; y0: number; x1: number; y1: number }
+  /** cut: the box greys the passage out instead of copying it. */
+  | { kind: 'snip'; cut: boolean; pointerId: number; x0: number; y0: number; x1: number; y1: number }
   /** grabbed: picked up by holding the pen on it, so it is let go of (unselected) when the pen lifts. */
   | { kind: 'move'; pointerId: number; ids: string[]; x0: number; y0: number; dx: number; dy: number; grabbed?: boolean }
   | { kind: 'scale'; pointerId: number; ids: string[]; box: Box; k: number };
@@ -43,6 +47,13 @@ interface Props {
 const HOLD_MS = 600;
 /** Holding the pen still this long on a marking, before drawing anything, picks it up to move it. */
 const GRAB_MS = 450;
+/** Holding a finger still this long on the page, while reading, flags the spot. */
+const FLAG_MS = 600;
+/** Not this close to the sides of the screen, where a thumb holding the tablet rests, nor with more than a fingertip. */
+const FLAG_EDGE = 28;
+const FLAG_CONTACT = 80;
+/** A cut wider and taller than this share of the page is the whole page. */
+const WHOLE = { w: 0.75, h: 0.88 };
 
 /** True when the stylus side button is held, or the stylus is turned over to its eraser end. */
 const penEraserButton = (e: { pointerType: string; buttons: number }) => e.pointerType === 'pen' && (e.buttons & 2 || e.buttons & 32) !== 0;
@@ -106,6 +117,10 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
     return scaleMarks(hidden.size ? allItems.filter((i) => !hidden.has(layerOf(i))) : allItems, markScale);
   }, [allItems, hiddenKey, markScale]);
   const links = useStore((s) => s.scores[scoreId]?.links) ?? NO_LINKS;
+  const places = useStore((s) => s.scores[scoreId]?.places) ?? NO_PLACES;
+  const flags = useStore((s) => s.scores[scoreId]?.flags) ?? NO_FLAGS;
+  const pageCut = useStore((s) => !!s.scores[scoreId]?.cutPages?.includes(page));
+  const locked = useStore((s) => s.locked);
   const flash = useStore((s) => s.flash);
   const pendingLink = useStore((s) => s.pendingLink);
   const annotating = useStore((s) => s.annotating);
@@ -136,6 +151,9 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
   const [reach, setReach] = useState<{ x: number; y: number; r: number } | null>(null);
   const [transform, setTransform] = useState<{ ids: string[]; dx: number; dy: number; k: number; box?: Box } | null>(null);
   const [editor, setEditor] = useState<Editor | null>(null);
+  /** The bar or letter being named. */
+  const [placing, setPlacing] = useState<Place | null>(null);
+  const placeInput = useRef<HTMLInputElement>(null);
   const [naming, setNaming] = useState(false);
   useEffect(() => setNaming(false), [selection?.ids.join()]);
 
@@ -268,6 +286,45 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
     return linksRef.current.find((link) => link.from.page === page && Math.hypot(p.x - link.from.x, p.y - link.from.y) <= reach);
   };
 
+  const flagAt = (p: { x: number; y: number; perPx: number }) => flags.find((f) => f.page === page && !f.done && Math.hypot(p.x - f.x - 4, p.y - f.y + 8) <= Math.max(14, 20 * p.perPx));
+
+  /** Keep what was typed for the bar or letter being named, and close its box. */
+  const savePlace = () => {
+    if (placing && placeInput.current) useStore.getState().putPlace(scoreId, { ...placing, label: placeInput.current.value });
+    setPlacing(null);
+  };
+  useEffect(() => {
+    if (!annotating || tool !== 'place') setPlacing(null);
+  }, [annotating, tool]);
+
+  // Press and hold a finger on the spot that went wrong, and it is flagged: no bars, no tools, no stylus.
+  const flagTimer = useRef(0);
+  const flagged = useRef<number | null>(null);
+  const holdToFlag = (e: ReactPointerEvent) => {
+    window.clearTimeout(flagTimer.current);
+    const at = { clientX: e.clientX, clientY: e.clientY };
+    const { pointerId } = e;
+    if (Math.max(e.width, e.height) > FLAG_CONTACT || at.clientX < FLAG_EDGE || at.clientX > window.innerWidth - FLAG_EDGE) return;
+    flagTimer.current = window.setTimeout(() => {
+      if (press.current?.pointerId !== pointerId || gestures.pinching || !svgRef.current) return;
+      press.current = null;
+      flagged.current = pointerId;
+      const p = toPage(at);
+      navigator.vibrate?.(15);
+      useStore.getState().addFlag(scoreId, { page, x: p.x, y: p.y });
+    }, FLAG_MS);
+  };
+  useEffect(() => () => window.clearTimeout(flagTimer.current), []);
+
+  /** Open the words that go with a flag. */
+  const openFlag = (flag: Flag) => {
+    const rect = svgRef.current!.getBoundingClientRect();
+    const k = rect.width / pt.w;
+    const x = rect.left + flag.x * k;
+    const y = rect.top + flag.y * k;
+    useStore.getState().setOpenNote({ kind: 'flag', scoreId, page, id: flag.id, x: flag.x, y: flag.y, anchor: { left: x, top: y - 18 * k, right: x + 12 * k, bottom: y } });
+  };
+
   const noteAt = (p: { x: number; y: number; perPx: number }) => [...itemsRef.current].reverse().find((item) => item.type === 'note' && hits(item, p.x, p.y, 8 * p.perPx));
 
   /** Unfold a note, or start a new one at this spot. Its card (NoteCard) hangs from the icon. */
@@ -276,7 +333,7 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
     const b = item ? bounds(item) : { x0: p.x - NOTE_SIZE / 2, y0: p.y - NOTE_SIZE / 2, x1: p.x + NOTE_SIZE / 2, y1: p.y + NOTE_SIZE / 2 };
     const rect = svgRef.current!.getBoundingClientRect();
     const k = rect.width / pt.w;
-    useStore.getState().setOpenNote({ scoreId, page, id, x: p.x, y: p.y, anchor: { left: rect.left + b.x0 * k, top: rect.top + b.y0 * k, right: rect.left + b.x1 * k, bottom: rect.top + b.y1 * k } });
+    useStore.getState().setOpenNote({ kind: 'note', scoreId, page, id, x: p.x, y: p.y, anchor: { left: rect.left + b.x0 * k, top: rect.top + b.y0 * k, right: rect.left + b.x1 * k, bottom: rect.top + b.y1 * k } });
   };
 
   const eraseAt = (g: Extract<Gesture, { kind: 'erase' }>, e: { clientX: number; clientY: number }) => {
@@ -327,7 +384,20 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
       openNote(p, note.id);
       return true;
     }
+    const flag = flagAt(p);
+    if (flag && !s.annotating && !s.locked) {
+      openFlag(flag);
+      return true;
+    }
     if (!s.annotating) return false;
+    if (s.tool === 'place') {
+      // A tap beside a box that is open keeps what is in it and starts the next, so a whole score is marked in one go.
+      savePlace();
+      const all = useStore.getState().scores[scoreId]?.places ?? NO_PLACES;
+      const hit = all.find((x) => x.page === page && x.id !== placing?.id && Math.hypot(p.x - x.x, p.y - x.y) <= Math.max(14, 20 * p.perPx));
+      setPlacing(hit ?? { id: uid(), page, x: p.x, y: p.y, label: nextLabel(all, { page, x: p.x, y: p.y }) });
+      return true;
+    }
     if (s.tool === 'note') {
       openNote(p, null);
       return true;
@@ -398,7 +468,7 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     let s = useStore.getState();
     // A stylus on the page starts marking it straight away. Jump links and notes still open with a tap.
-    if (e.pointerType === 'pen' && !s.annotating && s.settings.penStarts && !s.locked && !s.pendingLink && !linkAt(toPage(e)) && !noteAt(toPage(e))) {
+    if (e.pointerType === 'pen' && !s.annotating && s.settings.penStarts && !s.locked && !s.pendingLink && !linkAt(toPage(e)) && !noteAt(toPage(e)) && !flagAt(toPage(e))) {
       s.startQuickInk();
       s = useStore.getState();
     }
@@ -415,6 +485,7 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
       return;
     }
     press.current = { pointerId: e.pointerId, x: e.clientX, y: e.clientY, at: performance.now() };
+    if (!s.annotating && !s.pendingLink && !s.locked && e.pointerType !== 'pen' && !gestures.isPalm(e.pointerType)) holdToFlag(e);
     if (!s.annotating || s.pendingLink) return;
     if (gestures.pinching) return;
     if (gestures.isPalm(e.pointerType)) {
@@ -436,8 +507,8 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
       started = startErase(e, byButton);
     } else if (tool === 'shape') {
       started = { kind: 'shape', pointerId: e.pointerId, x0: p.x, y0: p.y, points: [] };
-    } else if (tool === 'snip') {
-      started = { kind: 'snip', pointerId: e.pointerId, x0: p.x, y0: p.y, x1: p.x, y1: p.y };
+    } else if (tool === 'snip' || tool === 'cut') {
+      started = { kind: 'snip', cut: tool === 'cut', pointerId: e.pointerId, x0: p.x, y0: p.y, x1: p.x, y1: p.y };
     } else if (tool === 'select') {
       const box = selectedBox();
       const sel = s.selection!;
@@ -490,6 +561,8 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
     hover(e);
     // Also while the pen hovers, so the toolbar shows the eraser as soon as the button is pressed.
     if (e.pointerType === 'pen' && annotating) syncPenErasing(penEraserButton(e));
+    const from = press.current;
+    if (from?.pointerId === e.pointerId && Math.hypot(e.clientX - from.x, e.clientY - from.y) > 10) window.clearTimeout(flagTimer.current);
     const g = gesture.current;
     if (!g || g.pointerId !== e.pointerId) return;
     e.stopPropagation();
@@ -587,7 +660,25 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
     }
   };
 
+  /** Grey out a passage. A box over nearly the whole page cuts the page, so turning skips it. */
+  const finishCut = (drawn: Box) => {
+    const x0 = Math.max(0, drawn.x0);
+    const y0 = Math.max(0, drawn.y0);
+    const w = Math.min(pt.w, drawn.x1) - x0;
+    const h = Math.min(pt.h, drawn.y1) - y0;
+    if (w <= 0 || h <= 0) return;
+    if (w > pt.w * WHOLE.w && h > pt.h * WHOLE.h) return useStore.getState().setPageCut(scoreId, page, true);
+    commit([...itemsRef.current, tag({ id: uid(), type: 'cut' as const, x: x0, y: y0, w, h })]);
+  };
+
   const onPointerUp = (e: ReactPointerEvent<SVGSVGElement>) => {
+    window.clearTimeout(flagTimer.current);
+    if (flagged.current === e.pointerId) {
+      // This press dropped a flag: it is not a tap or a swipe as well.
+      flagged.current = null;
+      gestures.consumed.add(e.nativeEvent);
+      return;
+    }
     const g = gesture.current;
     if (blockedTouch.current === e.pointerId) {
       blockedTouch.current = null;
@@ -638,7 +729,7 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
       s.setSelection(caught.length ? { scoreId, page, ids: caught.map((i) => i.id) } : null);
     } else if (g.kind === 'snip') {
       const box = { x0: Math.min(g.x0, g.x1), y0: Math.min(g.y0, g.y1), x1: Math.max(g.x0, g.x1), y1: Math.max(g.y0, g.y1) };
-      if (box.x1 - box.x0 > 8 && box.y1 - box.y0 > 8) void finishSnip(box);
+      if (box.x1 - box.x0 > 8 && box.y1 - box.y0 > 8) void (g.cut ? finishCut(box) : finishSnip(box));
     } else if (g.kind === 'move') {
       if (g.dx || g.dy) commit(current.map((item) => (g.ids.includes(item.id) ? moveItem(item, g.dx, g.dy) : item)));
       // Picked up with the pen: put down and let go, ready to draw again.
@@ -651,6 +742,8 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
 
   const onPointerCancel = (e: ReactPointerEvent<SVGSVGElement>) => {
     if (e.pointerType === 'pen') syncPenErasing(false);
+    window.clearTimeout(flagTimer.current);
+    if (flagged.current === e.pointerId) flagged.current = null;
     press.current = null;
     if (blockedTouch.current === e.pointerId) blockedTouch.current = null;
     if (gesture.current?.pointerId !== e.pointerId) return;
@@ -693,6 +786,7 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
     );
   }
   const selBox = selection ? unionBounds(shown.filter((i) => selection.ids.includes(i.id))) : null;
+  const whole = useMemo(() => wholeCut(pt.w, pt.h), [pt.w, pt.h]);
   const viewBox = `0 0 ${pt.w} ${pt.h}`;
   const pageLinks = links.filter((link) => link.from.page === page);
   const flashing = flash && flash.scoreId === scoreId && flash.page === page ? flash : null;
@@ -720,6 +814,10 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
           if (e.pointerType === 'pen' && !gesture.current) syncPenErasing(false);
         }}
         onContextMenu={(e) => e.preventDefault()}
+        // After a tap with a finger or stylus the browser sends mouse events for it, which would take the keyboard from a box the tap has just opened.
+        onMouseDown={(e) => {
+          if (placeInput.current) e.preventDefault();
+        }}
       >
         {shown.map((item) => (isHighlight(item) ? null : <ItemView key={item.id} item={item} />))}
         {live?.tool === 'pen' &&
@@ -742,6 +840,28 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
             <circle cx={selBox.x1} cy={selBox.y1} r={5} className="sel-handle" />
           </g>
         )}
+        {pageCut && <ItemView item={whole} />}
+        {annotating &&
+          tool === 'place' &&
+          places.map((p) =>
+            p.page === page && p.id !== placing?.id ? (
+              <g key={p.id} className="place" transform={`translate(${p.x} ${p.y})`} role="button" aria-label={`Rename or remove ${placeName(p.label)}`}>
+                <rect x={-7 - p.label.length * 3} y={-9} width={14 + p.label.length * 6} height={18} rx={5} />
+                <text y={4} textAnchor="middle">
+                  {p.label}
+                </text>
+              </g>
+            ) : null,
+          )}
+        {!locked &&
+          flags.map((f) =>
+            f.page === page && !f.done ? (
+              <g key={f.id} className="flag" transform={`translate(${f.x} ${f.y})`} role="button" aria-label={`Flag${f.text ? `: ${f.text}` : ''}`}>
+                <path d="M0 0V-18" className="flag-pole" />
+                <path d="M0 -18L12 -13.5L0 -9z" className="flag-cloth" />
+              </g>
+            ) : null,
+          )}
         {pageLinks.map((link) => (
           <g key={link.id} className="jump" transform={`translate(${link.from.x} ${link.from.y})`} role="button" aria-label={`Jump to page ${link.to.page}${link.label ? `: ${link.label}` : ''}`}>
             <circle r={16} className="jump-reach" />
@@ -816,6 +936,51 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
           <button className="btn" type="button" onClick={() => setNaming(false)}>
             Cancel
           </button>
+        </form>
+      )}
+      {placing && (
+        <form
+          key={placing.id}
+          className="stamp-namer place-namer"
+          style={{ left: `${(Math.min(Math.max(placing.x, 90), pt.w - 90) / pt.w) * 100}%`, top: `${(placing.y / pt.h) * 100}%` }}
+          onPointerDown={stopPress}
+          onPointerUp={stopPress}
+          onSubmit={(e) => {
+            e.preventDefault();
+            savePlace();
+          }}
+        >
+          <input
+            ref={placeInput}
+            autoFocus
+            defaultValue={placing.label}
+            placeholder="C or 112"
+            aria-label="Bar number or rehearsal letter"
+            autoCapitalize="characters"
+            autoComplete="off"
+            maxLength={24}
+            onFocus={(e) => e.currentTarget.select()}
+            onKeyDown={(e) => {
+              e.stopPropagation();
+              if (e.key === 'Escape') setPlacing(null);
+            }}
+          />
+          <button className="btn btn-primary" type="submit">
+            Save
+          </button>
+          {places.some((p) => p.id === placing.id) && (
+            <button
+              className="icon-btn"
+              type="button"
+              aria-label="Remove this mark"
+              onClick={() => {
+                useStore.getState().putPlace(scoreId, { ...placing, label: '' });
+                setPlacing(null);
+              }}
+            >
+              <Icon name="trash" size={18} />
+            </button>
+          )}
         </form>
       )}
       {editor && (

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointer
 import { usePaper } from '../paper';
 import { pageSize, renderPageToCanvas } from '../pdf';
 import { pageKey, useStore } from '../store';
-import { layerOf, layersOf, scaleMarks } from '../types';
+import { layerOf, layersOf, scaleMarks, wholeCut } from '../types';
 import { Icon } from './Icon';
 import { StaticInk } from './Ink';
 
@@ -119,7 +119,7 @@ function Glass({ scoreId }: { scoreId: string }) {
         {under && (
           <div className="crop-frame" style={{ width: under.width * ZOOM, height: under.height * ZOOM, left: GLASS / 2 - RIM - (at.x - under.left) * ZOOM, top: GLASS / 2 - RIM - (at.y - under.top) * ZOOM }}>
             <div className="sheet-canvas" ref={holder} />
-            {pt && <StaticInk items={shown} w={pt.w} h={pt.h} />}
+            {pt && <StaticInk items={page && score?.cutPages?.includes(page) ? [...shown, wholeCut(pt.w, pt.h)] : shown} w={pt.w} h={pt.h} />}
           </div>
         )}
       </div>

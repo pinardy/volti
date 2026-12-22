@@ -95,7 +95,7 @@ export function LayersPanel() {
           </form>
 
           <h2 className="drawer-subhead">Share markings</h2>
-          <p className="empty">Send your markings to someone with the same PDF, such as a stand partner. Only the layers that are showing are included, with bookmarks and jump links. Theirs arrive as new layers of their own.</p>
+          <p className="empty">Send your markings to someone with the same PDF, such as a stand partner. Only the layers that are showing are included, with bookmarks, jump links, bars and letters, and cut pages. Theirs arrive as new layers of their own.</p>
           <div className="tool-row">
             <button
               className="btn"

@@ -98,7 +98,10 @@ function remap(score: Score, built: Built) {
     // A turned page's margins no longer match, so it falls back to the score's margins.
     if (n && !built.turnOf.get(Number(page))) pageCrops[n] = crop;
   }
-  return { bookmarks, links, pageCrops };
+  const places = (score.places ?? []).flatMap((p) => (at(p.page) ? [{ ...p, ...move(p) }] : []));
+  const flags = (score.flags ?? []).flatMap((f) => (at(f.page) ? [{ ...f, ...move(f) }] : []));
+  const cutPages = (score.cutPages ?? []).flatMap((page) => at(page) ?? []);
+  return { bookmarks, links, pageCrops, places, flags, cutPages };
 }
 
 export interface EditResult {

@@ -47,6 +47,15 @@ export const ItemView = memo(function ItemView({ item }: { item: Item }) {
       </g>
     );
   }
+  if (item.type === 'cut') {
+    const { x, y, w, h } = item;
+    return (
+      <g>
+        <rect x={x} y={y} width={w} height={h} fill="#fff" opacity={0.76} />
+        <path d={`M${x} ${y}h${w}v${h}h${-w}zL${x + w} ${y + h}M${x} ${y + h}L${x + w} ${y}`} fill="none" stroke="#7d828b" strokeWidth={1} />
+      </g>
+    );
+  }
   if (item.type === 'image') {
     return <image href={item.src} x={item.x} y={item.y} width={item.w} height={item.h} preserveAspectRatio="none" />;
   }

@@ -339,6 +339,8 @@ export function OverviewPanel() {
             page={page}
             current={page === current}
             title={titles.get(page)}
+            note={score.cutPages?.includes(page) ? 'Cut' : undefined}
+            dim={score.cutPages?.includes(page)}
             onPick={() => {
               goTo(page);
               setPanel(null);

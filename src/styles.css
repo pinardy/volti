@@ -1001,6 +1001,107 @@ button:disabled {
   pointer-events: none;
 }
 
+/* Bars and rehearsal letters: shown only while they are being marked. */
+.place {
+  cursor: pointer;
+}
+
+.place rect {
+  fill: var(--blue-pencil);
+  stroke: #fff;
+  stroke-width: 1.2;
+}
+
+.place text {
+  fill: #fff;
+  font: 700 10.5px var(--ui);
+}
+
+.place-namer input {
+  width: 120px;
+}
+
+/* A spot to practise. Its pole stands on the spot. */
+.flag {
+  cursor: pointer;
+}
+
+.flag-pole {
+  fill: none;
+  stroke: #b3261e;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
+
+.flag-cloth {
+  fill: #e0443a;
+  stroke: #b3261e;
+  stroke-width: 0.8;
+  stroke-linejoin: round;
+}
+
+.cut-strip {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  color: var(--muted);
+}
+
+.place-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(60px, 1fr));
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.place-grid button {
+  min-height: 52px;
+  padding: 4px 6px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bar-2);
+  color: var(--text);
+  font: 600 18px var(--ui);
+  text-overflow: ellipsis;
+}
+
+.place-grid button:active {
+  background: var(--press);
+}
+
+.place-grid small {
+  display: block;
+  color: var(--muted);
+  font: 400 12px var(--ui);
+}
+
+.place-grid .is-here {
+  border-color: var(--blue);
+}
+
+.row-tick {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  margin: 10px;
+  accent-color: var(--blue);
+}
+
+.flags-fixed summary {
+  min-height: 44px;
+  align-content: center;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.flags-fixed .row-title {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
 /* Words that were searched for, pointed out for a few seconds. */
 .found {
   fill: rgba(255, 214, 10, 0.4);
@@ -2211,6 +2312,20 @@ select {
 
   .print-sheets img:last-child {
     break-after: auto;
+  }
+}
+
+.only-narrow {
+  display: none;
+}
+
+@media (max-width: 480px) {
+  .only-narrow {
+    display: block;
+  }
+
+  .icon-btn.not-narrow {
+    display: none;
   }
 }
 

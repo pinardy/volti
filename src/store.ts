@@ -1,10 +1,11 @@
 import { create } from 'zustand';
 import * as db from './db';
 import { scrollBus } from './gestures';
-import { PasswordDeclined, forgetDoc, inspectPdf, loadDoc, releaseDoc } from './pdf';
+import { PasswordDeclined, forgetDoc, inspectPdf, loadDoc, pageSize, releaseDoc } from './pdf';
+import { findPlace } from './places';
 import { forgetCover } from './covers';
 import { STAMP_BY_KIND } from './stamps';
-import { DEFAULT_LAYER, layersOf, uid, type CustomStamp, type Layer, type Bookmark, type EraserMode, type Item, type JumpLink, type PagePoint, type Position, type Score, type Setlist, type Settings, type ShapeKind, type Tool } from './types';
+import { DEFAULT_LAYER, layersOf, uid, type CustomStamp, type Layer, type Bookmark, type EraserMode, type Item, type JumpLink, type PagePoint, type Position, type Score, type Setlist, type Settings, type ShapeKind, type Tool, type Flag, type Place } from './types';
 
 export const INK_COLORS = ['#1f2023', '#c8362b', '#2456c9', '#1d8a4e', '#8a3fc9'];
 export const HIGHLIGHT_COLORS = ['#ffd60a', '#ff9a3d', '#62d874', '#5cbcff', '#ff7ab8'];
@@ -27,7 +28,9 @@ export const MIN_OPACITY = 0.2;
 export const NOTE_SIZE = 18;
 
 export type SizedTool = 'pen' | 'highlighter' | 'eraser' | 'shape' | 'text' | 'stamp';
-export const isSized = (tool: Tool): tool is SizedTool => tool !== 'select' && tool !== 'snip' && tool !== 'link' && tool !== 'note';
+export const isSized = (tool: Tool): tool is SizedTool => !['select', 'snip', 'link', 'note', 'cut', 'place'].includes(tool);
+/** Tools whose marks take the colour in hand. Select does so only for what is selected. */
+export const takesColour = (tool: Tool) => !['eraser', 'snip', 'link', 'note', 'cut', 'place'].includes(tool);
 /** The tools for a quick mark in rehearsal. They keep fixed places on the palette; the rest share one. */
 export const isQuickTool = (tool: Tool) => tool === 'pen' || tool === 'highlighter' || tool === 'eraser';
 /** Stamps offered before any have been chosen, and how many recent ones are kept. */
@@ -84,29 +87,34 @@ function moved<T>(list: T[], from: number, to: number): T[] {
 
 export const pageKey = (scoreId: string, page: number) => `${scoreId}:${page}`;
 
+/** The next page that is played after (or before) this one, passing over pages that are cut. Null when there is none. */
+export function pageBeside(page: number, dir: 1 | -1, count: number, cut: readonly number[] = []): number | null {
+  for (let p = page + dir; p >= 1 && p <= count; p += dir) if (!cut.includes(p)) return p;
+  return null;
+}
+
 /**
  * Where a page turn lands within a score, or null at its first or last page (where the turn
  * carries on into the next tab instead). The viewer uses this too, to draw those pages ahead of the turn.
+ * Pages that are cut are passed over. Of two pages side by side, both have to be.
  */
-export function turned(pos: Position, dir: 1 | -1, count: number, spread: boolean, halfTurns: boolean): Position | null {
-  const at = (page: number, half = false) => ({ page, half });
+export function turned(pos: Position, dir: 1 | -1, count: number, spread: boolean, halfTurns: boolean, cut: readonly number[] = []): Position | null {
+  const at = (page: number | null, half = false) => (page === null ? null : { page, half });
   if (spread) {
-    const target = pos.page - ((pos.page - 1) % 2) + dir * 2;
-    return target >= 1 && target <= count ? at(target) : null;
+    const left = pos.page - ((pos.page - 1) % 2);
+    const beside = pageBeside(dir === 1 ? left + 1 : left, dir, count, cut);
+    return beside === null ? null : at(beside - ((beside - 1) % 2));
   }
+  const next = pageBeside(pos.page, dir, count, cut);
   if (halfTurns) {
-    if (dir === 1) {
-      if (pos.half) return at(pos.page + 1);
-      if (pos.page < count) return at(pos.page, true);
-    } else {
-      if (pos.half) return at(pos.page);
-      if (pos.page > 1) return at(pos.page - 1, true);
-    }
-    return null;
+    if (dir === 1) return pos.half || next === null ? at(next) : at(pos.page, true);
+    return pos.half ? at(pos.page) : at(next, true);
   }
-  const target = pos.page + dir;
-  return target >= 1 && target <= count ? at(target) : null;
+  return at(next);
 }
+
+/** Where a score is entered: its first page that is played, or coming from behind its last. */
+const firstPlayed = (score: Score, dir: 1 | -1) => (dir === 1 ? pageBeside(0, 1, score.pageCount, score.cutPages) : pageBeside(score.pageCount + 1, -1, score.pageCount, score.cutPages)) ?? 1;
 
 export interface ToastAction {
   label: string;
@@ -119,7 +127,7 @@ interface UndoStep {
   after: Item[];
 }
 
-type Panel = 'library' | 'search' | 'marks' | 'overview' | 'crop' | 'scan' | 'layers' | 'pages' | null;
+type Panel = 'library' | 'search' | 'marks' | 'overview' | 'crop' | 'scan' | 'layers' | 'pages' | 'goto' | 'flags' | null;
 
 export interface Selection {
   scoreId: string;
@@ -138,7 +146,7 @@ export function scaleItem(item: Item, k: number, ox: number, oy: number): Item {
   const sx = (x: number) => ox + (x - ox) * k;
   const sy = (y: number) => oy + (y - oy) * k;
   if (item.type === 'stroke') return { ...item, width: item.width * k, points: item.points.map((n, i) => (i % 2 ? sy(n) : sx(n))) };
-  if (item.type === 'image') return { ...item, x: sx(item.x), y: sy(item.y), w: item.w * k, h: item.h * k };
+  if (item.type === 'image' || item.type === 'cut') return { ...item, x: sx(item.x), y: sy(item.y), w: item.w * k, h: item.h * k };
   return { ...item, x: sx(item.x), y: sy(item.y), size: item.size * k };
 }
 
@@ -194,8 +202,8 @@ export interface State {
   flash: (PagePoint & { scoreId: string; at: number; box?: { w: number; h: number } }) | null;
   /** Go to a page and point out a spot on it. */
   showSpot(scoreId: string, spot: PagePoint & { box?: { w: number; h: number } }): void;
-  /** The note that is open: one on the page, or (without an id) a new one about to be written at that spot. */
-  openNote: (PagePoint & { scoreId: string; id: string | null; anchor: { left: number; top: number; right: number; bottom: number } }) | null;
+  /** The note that is open: one on the page, or (without an id) a new one about to be written at that spot. Or the words that go with a flag. */
+  openNote: (PagePoint & { kind: 'note' | 'flag'; scoreId: string; id: string | null; anchor: { left: number; top: number; right: number; bottom: number } }) | null;
   setOpenNote(note: State['openNote']): void;
   /** A PDF being added needs its password. */
   passwordAsk: { fileName: string; wrong: boolean; answer(password: string | null): void } | null;
@@ -286,6 +294,18 @@ export interface State {
   completeLink(target: PagePoint): void;
   cancelLink(): void;
   removeLink(scoreId: string, id: string): void;
+  /** Mark where a bar or letter is, or rename (with the same id) or remove (with no label) one that is marked. */
+  putPlace(scoreId: string, place: Place): void;
+  /** Go to a bar, a letter or a page by name. Tells whether there was anywhere to go. */
+  goToPlace(query: string): Promise<boolean>;
+  /** Cut a whole page, so turning skips it, or play it again. `quiet`: from a button that shows it and undoes it itself. */
+  setPageCut(scoreId: string, page: number, cut: boolean, quiet?: boolean): void;
+  /** Flag a spot to practise later. */
+  addFlag(scoreId: string, spot: PagePoint): void;
+  updateFlag(scoreId: string, id: string, patch: Partial<Pick<Flag, 'text' | 'done'>>): void;
+  removeFlags(scoreId: string, ids: string[]): void;
+  /** Open the score a flag is in, at the flag. */
+  openFlag(scoreId: string, id: string): void;
   followLink(scoreId: string, link: JumpLink): void;
 
   createSetlist(name: string): void;
@@ -360,13 +380,13 @@ export const useStore = create<State>((set, get) => {
 
   /**
    * Choosing a colour while markings are selected gives them that colour, in one step that undo takes back.
-   * Highlighting keeps its own colours (an ink colour would hide the notes); a copied picture or a note has none to change.
+   * Highlighting keeps its own colours (an ink colour would hide the notes); a copied picture, a note or a cut has none to change.
    */
   const recolourSelection = (color: string) => {
     const sel = get().selection;
     if (!sel) return;
     const items = get().items[pageKey(sel.scoreId, sel.page)] ?? [];
-    const dyed = items.map((i) => (!sel.ids.includes(i.id) || i.type === 'image' || i.type === 'note' || (i.type === 'stroke' && i.tool === 'highlighter') || i.color === color ? i : { ...i, color }));
+    const dyed = items.map((i) => (!sel.ids.includes(i.id) || i.type === 'image' || i.type === 'note' || i.type === 'cut' || (i.type === 'stroke' && i.tool === 'highlighter') || i.color === color ? i : { ...i, color }));
     if (dyed.some((item, n) => item !== items[n])) get().commitItems(sel.scoreId, sel.page, dyed);
   };
 
@@ -587,7 +607,7 @@ export const useStore = create<State>((set, get) => {
       if (!get().pendingLink) get().endQuickInk();
       if (!keepBars && settings.autoHideBars && get().barsVisible && !get().annotating && !get().pendingLink) set({ barsVisible: false });
       if (settings.layout === 'scroll') return scrollBus.emit(dir);
-      const to = turned(positions[activeId] ?? { page: 1, half: false }, dir, scores[activeId].pageCount, spread, settings.halfTurns);
+      const to = turned(positions[activeId] ?? { page: 1, half: false }, dir, scores[activeId].pageCount, spread, settings.halfTurns, scores[activeId].cutPages);
       if (to) return get().setPosition(activeId, to);
 
       // At the first or last page: carry on into the neighbouring tab.
@@ -607,7 +627,7 @@ export const useStore = create<State>((set, get) => {
           if (!nextId) return;
           at = next;
           set({ run: { ...run, at } });
-          get().setPosition(nextId, { page: dir === 1 ? 1 : scores[nextId].pageCount, half: false });
+          get().setPosition(nextId, { page: firstPlayed(scores[nextId], dir), half: false });
           get().setActive(nextId);
           const again = run.order.slice(0, at).includes(nextId);
           get().showToast(again ? `${scores[nextId].name} (again)` : scores[nextId].name);
@@ -616,7 +636,7 @@ export const useStore = create<State>((set, get) => {
       }
       const nextId = tabs[tabs.indexOf(activeId) + dir];
       if (!nextId) return;
-      get().setPosition(nextId, { page: dir === 1 ? 1 : scores[nextId].pageCount, half: false });
+      get().setPosition(nextId, { page: firstPlayed(scores[nextId], dir), half: false });
       get().setActive(nextId);
       get().showToast(scores[nextId].name);
     },
@@ -968,6 +988,64 @@ export const useStore = create<State>((set, get) => {
       if (score) saveScore(scoreId, { links: score.links.filter((l) => l.id !== id) });
     },
 
+    putPlace(scoreId, place) {
+      const score = get().scores[scoreId];
+      if (!score) return;
+      const others = (score.places ?? []).filter((p) => p.id !== place.id);
+      const label = place.label.trim();
+      saveScore(scoreId, { places: label ? [...others, { ...place, label: /^([a-z])\1?$/i.test(label) ? label.toUpperCase() : label }] : others });
+    },
+
+    async goToPlace(query) {
+      const { activeId, scores, positions } = get();
+      const score = activeId ? scores[activeId] : null;
+      if (!score) return false;
+      const found = await findPlace(score.places ?? [], query, positions[score.id]?.page ?? 1, score.pageCount, async (page) => (await pageSize(score.id, page)).h);
+      if (!found || get().activeId !== score.id) return !!found;
+      // The place may be near the top of the page, where the bars would cover it.
+      if (get().settings.autoHideBars) set({ barsVisible: false });
+      if (found.spot) get().showSpot(score.id, { page: found.page, x: found.spot.x, y: found.spot.y });
+      else get().setPosition(score.id, { page: found.page, half: false });
+      if (found.hint) get().showToast(found.hint);
+      return true;
+    },
+
+    setPageCut(scoreId, page, cut, quiet) {
+      const score = get().scores[scoreId];
+      if (!score) return;
+      const others = (score.cutPages ?? []).filter((p) => p !== page);
+      if (cut && others.length >= score.pageCount - 1) return get().showToast('This is the only page left that is not cut.');
+      saveScore(scoreId, { cutPages: cut ? [...others, page].sort((a, b) => a - b) : others });
+      if (!quiet) get().showToast(cut ? `Page ${page} is cut. Turning pages skips it.` : `Page ${page} is played again.`, { label: 'Undo', run: () => get().setPageCut(scoreId, page, !cut) });
+    },
+
+    addFlag(scoreId, { page, x, y }) {
+      const score = get().scores[scoreId];
+      if (!score) return;
+      const flag: Flag = { id: uid(), page, x, y, at: Date.now() };
+      saveScore(scoreId, { flags: [...(score.flags ?? []), flag] });
+      get().showToast('Flagged to practise. Tap the flag to add a few words.', { label: 'Undo', run: () => get().removeFlags(scoreId, [flag.id]) });
+    },
+
+    updateFlag(scoreId, id, patch) {
+      const score = get().scores[scoreId];
+      if (score) saveScore(scoreId, { flags: (score.flags ?? []).map((f) => (f.id === id ? { ...f, ...patch } : f)) });
+    },
+
+    removeFlags(scoreId, ids) {
+      const score = get().scores[scoreId];
+      if (score) saveScore(scoreId, { flags: (score.flags ?? []).filter((f) => !ids.includes(f.id)) });
+    },
+
+    openFlag(scoreId, id) {
+      const flag = get().scores[scoreId]?.flags?.find((f) => f.id === id);
+      if (!flag) return;
+      if (get().activeId !== scoreId) get().openScore(scoreId);
+      if (get().settings.autoHideBars) set({ barsVisible: false });
+      set({ panel: null });
+      get().showSpot(scoreId, { page: flag.page, x: flag.x, y: flag.y });
+    },
+
     followLink(scoreId, link) {
       get().showSpot(scoreId, link.to);
     },
@@ -1043,7 +1121,7 @@ export const useStore = create<State>((set, get) => {
       const before = { tabs, activeId: get().activeId, positions: get().positions };
       tabs.filter((tab) => !next.includes(tab)).forEach(releaseDoc);
       set({ tabs: next, activeId: next[0], panel: null, annotating: false, pendingLink: null, run: { order, at: 0 } });
-      next.forEach((scoreId) => get().setPosition(scoreId, { page: 1, half: false }));
+      next.forEach((scoreId) => get().setPosition(scoreId, { page: firstPlayed(scores[scoreId], 1), half: false }));
       // A setlist takes the place of the open tabs; offer them back if any were closed.
       if (before.tabs.some((tab) => !next.includes(tab))) {
         get().showToast(`“${setlist.name}” opened in place of your tabs.`, {

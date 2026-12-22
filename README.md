@@ -12,7 +12,7 @@ The name comes from *volti subito* (V.S.), the marking that tells you to turn th
 
 - 📖 **Read**: scores open in tabs, with half-page turns, two-page view, or a scrolling layout with auto-scroll.
 - 👆 **Turn pages** by tapping, swiping, a Bluetooth pedal, or turning your head.
-- ✏️ **Annotate** with a pen, highlighter, shapes, text and music stamps, using a stylus while your palm rests on the screen. Touch the page with the stylus and it writes at once; the tools float at the bottom, left or right edge, whichever suits your hand. Draw a line, arrow, box or circle and hold still at the end to make it a clean one, press and hold a marking to pick it up and move it, tap the page with two fingers to undo, and pick a colour to recolour whatever is selected. A stylus that hovers shows where and how big the mark will be, and lines can be made fainter with an opacity slider. Longer comments go in notes that fold into a small icon. Text can run over several lines, and with a keyboard every tool has a key (P pen, H highlighter, E eraser, S stamps, T text, L lines and shapes, V select, B copy bars, K jump link, N note; 1 to 3 for colours).
+- ✏️ **Annotate** with a pen, highlighter, shapes, text and music stamps, using a stylus while your palm rests on the screen. Touch the page with the stylus and it writes at once; the tools float at the bottom, left or right edge, whichever suits your hand. Draw a line, arrow, box or circle and hold still at the end to make it a clean one, press and hold a marking to pick it up and move it, tap the page with two fingers to undo, and pick a colour to recolour whatever is selected. A stylus that hovers shows where and how big the mark will be, and lines can be made fainter with an opacity slider. Longer comments go in notes that fold into a small icon. Text can run over several lines, and with a keyboard every tool has a key (P pen, H highlighter, E eraser, S stamps, T text, L lines and shapes, V select, B copy bars, K jump link, N note, C cut, M bars and letters; 1 to 3 for colours).
 - 🗂️ **Layers**: keep your markings, your teacher's and performance notes
   apart, and share them with someone who has the same PDF.
 - ✂️ **Edit pages**: crop margins, drag pages into a new order, rotate, delete or insert pages.
@@ -21,6 +21,9 @@ The name comes from *volti subito* (V.S.), the marking that tells you to turn th
 - 📷 **Scan** paper music with the camera into a PDF score.
 - 🎵 **Practice tools**: metronome, tuner and drone.
 - 🔒 **Performance lock**: only page turns work until you unlock it.
+- 🎯 **Go to a bar or letter**: mark the rehearsal letters or the first bar of each page once, then “from C” or “bar 112” is a tap or two away (G on a keyboard). Bars in between are worked out.
+- ⏭️ **Cuts**: drag a box over what is not played to grey it out. Turning pages skips a page that is cut whole.
+- 🚩 **Flag it for later**: press and hold a finger where something went wrong. The list of flags, across all your scores, is there to tick off when you practise.
 - 🔎 **Find** words in a score: its printed text (when it is not a scan), and the text and notes you wrote. A **magnifying glass** enlarges a cramped passage without zooming the page.
 - 🔒 **Password-protected PDFs** open once you give the password. Volti keeps an unlocked copy on the device.
 - 💾 **Backup** the whole library to one zip file, export a PDF with the markings drawn in, or print it.

@@ -3,7 +3,7 @@ import { gestures, underBars } from '../gestures';
 import { drawAhead, type PageSpec } from '../pageCache';
 import { pageSize } from '../pdf';
 import { usePaper } from '../paper';
-import { pageKey, turned, useStore } from '../store';
+import { pageBeside, pageKey, turned, useStore } from '../store';
 import type { Crop, Position } from '../types';
 import { warmInk } from './Ink';
 import { PageView } from './PageView';
@@ -157,12 +157,21 @@ function PagedViewer({ scoreId }: { scoreId: string }) {
 
   const page = Math.min(position.page, count);
   const left = spread ? page - ((page - 1) % 2) : page;
-  const half = !spread && position.half && page < count;
+  const cut = score.cutPages;
+  const following = (p: number) => pageBeside(p, 1, count, cut);
+  const half = !spread && position.half && following(page) !== null;
   const shown = spread ? [left, left + 1].filter((p) => p <= count) : [page];
   // Sizes for what is on screen plus what a turn either way would show, so those pages can be drawn ahead.
   const reach = spread ? 2 : 1;
   const needed: number[] = [];
   for (let p = Math.max(1, shown[0] - reach); p <= Math.min(count, shown[shown.length - 1] + reach); p++) needed.push(p);
+  // A turn may pass over pages that are cut.
+  for (const dir of [1, -1] as const) {
+    const to = turned({ page, half }, dir, count, spread, halfTurns, cut);
+    for (const p of to ? [to.page, spread ? to.page + 1 : following(to.page)] : []) if (p && p <= count && !needed.includes(p)) needed.push(p);
+  }
+  const beyond = half ? following(page) : null;
+  if (beyond && !needed.includes(beyond)) needed.push(beyond);
   const { sizes, failed } = usePageSizes(scoreId, needed);
 
   // ---- Moving the page.
@@ -557,8 +566,9 @@ function PagedViewer({ scoreId }: { scoreId: string }) {
     if (!current) return [];
     const pages = [{ page: p, size: current.size, scale: current.scale }];
     // Half-page turn: the next page shows through at the width of this one.
-    const next = sizes[p + 1];
-    if (at.half && p < count && next) pages.push({ page: p + 1, size: next, scale: current.scale * (current.size.w / next.w) });
+    const after = following(p);
+    const next = after && sizes[after];
+    if (at.half && next) pages.push({ page: after, size: next, scale: current.scale * (current.size.w / next.w) });
     return pages;
   };
 
@@ -568,7 +578,7 @@ function PagedViewer({ scoreId }: { scoreId: string }) {
     if (!box.w || zoomStep !== 1) return;
     const withdraw: (() => void)[] = [];
     for (const dir of [1, -1] as const) {
-      const to = turned({ page, half }, dir, count, spread, halfTurns);
+      const to = turned({ page, half }, dir, count, spread, halfTurns, cut);
       for (const next of to ? pagesAt(to) : []) {
         const spec: PageSpec = { scoreId, page: next.page, pt: next.size, width: next.size.w * next.scale, pixelScale: dpr };
         withdraw.push(drawAhead(spec, dir === 1));
@@ -581,7 +591,7 @@ function PagedViewer({ scoreId }: { scoreId: string }) {
     }
     return () => withdraw.forEach((stop) => stop());
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scoreId, page, half, count, spread, halfTurns, box.w, box.h, sizes, score.crop, score.pageCrops, zoomStep, dpr]);
+  }, [scoreId, page, half, count, spread, halfTurns, box.w, box.h, sizes, score.crop, score.pageCrops, cut, zoomStep, dpr]);
 
   return (
     <div

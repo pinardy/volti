@@ -30,7 +30,7 @@ import { saveFile } from './files';
 import { TEXT_LINE, hasPressure, inkOutline } from './geometry';
 import { loadDoc } from './pdf';
 import { STAMP_BY_KIND, stampFontCss, stampStrokeWidth } from './stamps';
-import { layerOf, layersOf, scaleMarks, type Item, type Score } from './types';
+import { layerOf, layersOf, scaleMarks, type Item, type Score, wholeCut } from './types';
 
 function color(hex: string) {
   const n = parseInt(hex.slice(1), 16);
@@ -112,9 +112,12 @@ export async function buildAnnotatedPdf(score: Score, range?: PageRange): Promis
   // Only the layers that are showing go into the copy.
   const hidden = new Set(layersOf(score).filter((l) => !l.visible).map((l) => l.id));
 
-  for (const record of await getAllItems(score.id)) {
+  const records = (await getAllItems(score.id)).map(({ page, items }) => ({ page, items }));
+  for (const page of score.cutPages ?? []) if (!records.some((r) => r.page === page)) records.push({ page, items: [] });
+  for (const record of records) {
     const page = pages[record.page - 1];
-    if (!page || !record.items.length) continue;
+    const cut = score.cutPages?.includes(record.page);
+    if (!page || (!record.items.length && !cut)) continue;
     if (range && (record.page < range.from || record.page > range.to)) continue;
 
     // Annotations are stored in the upright, y-down space PDF.js displays.
@@ -133,6 +136,10 @@ export async function buildAnnotatedPdf(score: Score, range?: PageRange): Promis
     page.pushOperators(pushGraphicsState(), concatTransformationMatrix(d / det, -b / det, -c / det, a / det, (c * f - d * e) / det, (b * e - a * f) / det));
     const shown = scaleMarks(record.items.filter((i) => !hidden.has(layerOf(i))), score.markScale ?? 1);
     const ordered: Item[] = [...shown.filter((i) => i.type === 'stroke' && i.tool === 'highlighter'), ...shown.filter((i) => !(i.type === 'stroke' && i.tool === 'highlighter'))];
+    if (cut) {
+      const { width, height } = (await reader.getPage(record.page)).getViewport({ scale: 1 });
+      ordered.push(wholeCut(width, height));
+    }
     for (const item of ordered) {
       if (item.type === 'stroke') {
         page.pushOperators(pushGraphicsState());
@@ -146,6 +153,10 @@ export async function buildAnnotatedPdf(score: Score, range?: PageRange): Promis
           }
         } else page.pushOperators(...strokeOps(item.points, item.color, item.width, !item.straight));
         page.pushOperators(popGraphicsState());
+      } else if (item.type === 'cut') {
+        const { x, y, w, h } = item;
+        page.pushOperators(pushGraphicsState(), fade(0.76, false), setFillingColor(color('#ffffff')), moveTo(x, y), lineTo(x + w, y), lineTo(x + w, y + h), lineTo(x, y + h), closePath(), fill(), popGraphicsState());
+        for (const line of [[x, y, x + w, y, x + w, y + h, x, y + h, x, y, x + w, y + h], [x, y + h, x + w, y]]) page.pushOperators(pushGraphicsState(), ...strokeOps(line, '#7d828b', 1, false), popGraphicsState());
       } else if (item.type === 'image') {
         const image = await pdf.embedPng(item.src);
         // Flip locally so the picture is upright in the page's y-down space.

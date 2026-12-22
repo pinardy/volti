@@ -183,6 +183,17 @@ function MoreMenu({ onClose, closing }: { onClose(): void; closing: boolean }) {
             onClose();
           })}
           <h3 className="menu-heading">This score</h3>
+          {/* On a phone these two have no room in the bars. */}
+          <div className="only-narrow">
+            {action('goto', 'Go to a bar or letter', 'Or mark where they are', () => {
+              setPanel('goto');
+              onClose();
+            })}
+            {action('flag', 'To practise', 'Spots you flagged with a press and hold', () => {
+              setPanel('flags');
+              onClose();
+            })}
+          </div>
           {action('search', 'Find in this score', 'Printed words, and text and notes you wrote', () => {
             setPanel('search');
             onClose();
@@ -338,6 +349,9 @@ export function TopBar() {
           </button>
           <button className={`icon-btn${panel === 'marks' ? ' is-on' : ''}`} aria-label="Bookmarks and jump links" onClick={() => setPanel(panel === 'marks' ? null : 'marks')}>
             <Icon name="bookmark" />
+          </button>
+          <button className={`icon-btn not-narrow${panel === 'flags' ? ' is-on' : ''}`} aria-label="To practise" onClick={() => setPanel(panel === 'flags' ? null : 'flags')}>
+            <Icon name="flag" />
           </button>
           <button className={`icon-btn tools-btn${toolsOpen ? ' is-on' : ''}${toolsBusy && !toolsOpen ? ' is-busy' : ''}${beating && !toolsOpen ? ' is-beating' : ''}`} aria-label={toolsBusy && !toolsOpen ? 'Metronome and tuner. Still playing' : 'Metronome and tuner'} aria-pressed={toolsOpen} onClick={() => setToolsOpen(!toolsOpen)}>
             <Icon name="metronome" />

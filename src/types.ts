@@ -1,9 +1,9 @@
 /** All page coordinates are PDF points in the page's upright (rotated) view, origin top-left. */
 
-export type Tool = 'pen' | 'highlighter' | 'eraser' | 'shape' | 'text' | 'stamp' | 'select' | 'snip' | 'link' | 'note';
+export type Tool = 'pen' | 'highlighter' | 'eraser' | 'shape' | 'text' | 'stamp' | 'select' | 'snip' | 'link' | 'note' | 'cut' | 'place';
 
 /** A key for each annotation tool, for a tablet with a keyboard. */
-export const TOOL_KEYS: Record<string, Tool> = { p: 'pen', h: 'highlighter', e: 'eraser', s: 'stamp', t: 'text', l: 'shape', v: 'select', b: 'snip', k: 'link', n: 'note' };
+export const TOOL_KEYS: Record<string, Tool> = { p: 'pen', h: 'highlighter', e: 'eraser', s: 'stamp', t: 'text', l: 'shape', v: 'select', b: 'snip', k: 'link', n: 'note', c: 'cut', m: 'place' };
 /** The key for a tool, as a tooltip shows it. */
 export const toolKey = (tool: Tool) => Object.keys(TOOL_KEYS).find((key) => TOOL_KEYS[key] === tool)?.toUpperCase();
 
@@ -77,8 +77,22 @@ export interface NoteItem {
   text: string;
 }
 
+/** A passage that is not played, greyed out. A page that is cut whole is in the score's cutPages instead. */
+export interface CutItem {
+  id: string;
+  type: 'cut';
+  /** Top-left corner and size, in points. */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** A page that is cut whole, as a marking to draw over it. */
+export const wholeCut = (w: number, h: number): CutItem => ({ id: 'whole', type: 'cut', x: 0, y: 0, w, h });
+
 /** Every marking belongs to a layer; markings saved before layers existed belong to the first one. */
-export type Item = (StrokeItem | TextItem | StampItem | ImageItem | NoteItem) & { layer?: string };
+export type Item = (StrokeItem | TextItem | StampItem | ImageItem | NoteItem | CutItem) & { layer?: string };
 
 export interface Layer {
   id: string;
@@ -132,6 +146,22 @@ export interface JumpLink {
   to: PagePoint;
 }
 
+/** Where a bar or a rehearsal letter is. A label of digits only is a bar number. */
+export interface Place extends PagePoint {
+  id: string;
+  label: string;
+}
+
+/** A spot that went wrong, to practise later. */
+export interface Flag extends PagePoint {
+  id: string;
+  /** When it was flagged. */
+  at: number;
+  text?: string;
+  /** When it was ticked off. */
+  done?: number;
+}
+
 export interface Score {
   id: string;
   name: string;
@@ -141,6 +171,11 @@ export interface Score {
   lastPage: number;
   bookmarks: Bookmark[];
   links: JumpLink[];
+  /** Bars and rehearsal letters to go to. */
+  places?: Place[];
+  flags?: Flag[];
+  /** Pages that are cut whole. Turning skips them. */
+  cutPages?: number[];
   composer?: string;
   tags?: string[];
   openedAt?: number;

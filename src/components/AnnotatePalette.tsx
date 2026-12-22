@@ -2,7 +2,7 @@ import { polylineD } from '../geometry';
 import { STAMPS, STAMP_GROUPS, stampFontCss, type StampDef } from '../stamps';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { gestures } from '../gestures';
-import { ERASER_RADII, HIGHLIGHT_COLORS, HIGHLIGHT_WIDTHS, INK_COLORS, MIN_OPACITY, PEN_WIDTHS, SIZE_NAMES, STAMP_SIZES, TEXT_SIZES, isFading, isSized, useStore, type FadingTool, type SizedTool } from '../store';
+import { ERASER_RADII, HIGHLIGHT_COLORS, HIGHLIGHT_WIDTHS, INK_COLORS, MIN_OPACITY, PEN_WIDTHS, SIZE_NAMES, STAMP_SIZES, TEXT_SIZES, isFading, isSized, takesColour, useStore, type FadingTool, type SizedTool } from '../store';
 import { shapePoints } from '../geometry';
 import { DEFAULT_LAYER, MARK_SCALE_MAX, MARK_SCALE_MIN, layersOf, toolKey, type CustomStamp, type EraserMode, type PaletteDock, type ShapeKind, type Tool } from '../types';
 import { unionBounds } from '../geometry';
@@ -60,6 +60,8 @@ const EXTRA_TOOLS: ToolDef[] = [
   { tool: 'select', icon: 'lasso', label: 'Select' },
   { tool: 'snip', icon: 'snip', label: 'Copy part of the page', short: 'Copy bars' },
   { tool: 'link', icon: 'link', label: 'Jump link' },
+  { tool: 'cut', icon: 'cut', label: 'Cut a passage', short: 'Cut' },
+  { tool: 'place', icon: 'goto', label: 'Mark bars and letters', short: 'Bars, letters' },
 ];
 
 const DOCKS: { dock: PaletteDock; label: string }[] = [
@@ -104,6 +106,8 @@ const HINTS: Record<Tool, string> = {
   text: 'Tap the page to type. Return starts a new line, tap anywhere else to finish. Drag text to move it, tap it to edit.',
   note: 'Tap the page to write a note. It folds into a small icon that opens with a tap. Drag a note to move it.',
   stamp: 'Tap the page to place the stamp. Drag a stamp to move it.',
+  cut: 'Drag a box over what is not played. A page that is cut whole is skipped when you turn. To play it again, erase the box or tap the button here.',
+  place: 'Tap a rehearsal letter or the first bar of a page, and type what it is. Tap the next one straight away. Then go there by name with G, or the arrow by the page number.',
   link: 'Tap where the jump starts, for example at a repeat sign or D.S.',
 };
 
@@ -593,6 +597,29 @@ export function PaletteHandle() {
   );
 }
 
+/** Cut the page on screen whole, or play it again. */
+function CutTray() {
+  const scoreId = useStore((s) => s.activeId);
+  const score = useStore((s) => (s.activeId ? s.scores[s.activeId] : null));
+  const page = useStore((s) => (s.activeId ? s.positions[s.activeId]?.page : 1)) ?? 1;
+  const spread = useStore((s) => s.spread);
+  if (!score || !scoreId) return null;
+  const left = page - ((page - 1) % 2);
+  const pages = spread ? [left, left + 1].filter((p) => p <= score.pageCount) : [page];
+  return (
+    <div className="tray">
+      {pages.map((p) => {
+        const cut = !!score.cutPages?.includes(p);
+        return (
+          <button key={p} className={`chip${cut ? ' is-on' : ''}`} aria-pressed={cut} onClick={() => useStore.getState().setPageCut(scoreId, p, !cut, true)}>
+            {cut ? `Play page ${p} again` : `Cut all of page ${p}`}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 /**
  * The annotation tools, floating over the page at whichever edge suits the hand. Nothing on it
  * moves or disappears when the tool changes: what a tool cannot use is only dimmed.
@@ -615,7 +642,7 @@ export function AnnotatePalette() {
   const current = highlighting ? highlightColor : inkColor;
   // With markings selected, a colour is for them.
   const selected = useStore((s) => !!s.selection);
-  const coloured = tool === 'select' ? selected : tool !== 'eraser' && tool !== 'link' && tool !== 'snip' && tool !== 'note';
+  const coloured = tool === 'select' ? selected : takesColour(tool);
   // Three colours within reach, in places that never move. Each holds whatever colour was last chosen for it from the full set.
   const quickColors = [...useStore((s) => (highlighting ? s.highlightSlots : s.inkSlots))];
   // A colour restored from somewhere else shows in the last place while it is in use.
@@ -677,6 +704,7 @@ export function AnnotatePalette() {
             ))}
           </div>
         )}
+        {tool === 'cut' && <CutTray />}
         {tool === 'eraser' && (
           <div className="tray">
             <div className="segments segments-inline" role="radiogroup" aria-label="Eraser">
