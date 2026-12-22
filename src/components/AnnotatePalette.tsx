@@ -726,7 +726,7 @@ export function AnnotatePalette() {
           <Icon name="more" />
         </button>
         <span className="palette-rule" />
-        <button className="icon-btn" aria-label="Undo" data-tip="Undo. Or tap the page with two fingers" disabled={!history?.undo.length} onClick={undo}>
+        <button className="icon-btn" aria-label="Undo" data-tip="Undo. Or tap the page with two fingers" disabled={!history?.undo.length} onClick={() => undo('button')}>
           <Icon name="undo" />
         </button>
         <button className="icon-btn" aria-label="Redo" data-tip="Redo. Or tap the page with three fingers" disabled={!history?.redo.length} onClick={redo}>

@@ -1,5 +1,6 @@
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import { hits, inkOutline, pathD, polygonD, polylineD, recogniseShape, stretchShape } from '../../geometry';
+import { gestureKnown, moment } from '../../hints';
 import { HIGHLIGHT_WIDTHS, PEN_WIDTHS, useStore } from '../../store';
 import { uid, type StrokeItem } from '../../types';
 import type { AnnotationContext, GestureOf, ScreenPoint } from './context';
@@ -122,5 +123,9 @@ export const finishDraw = (ctx: AnnotationContext, g: GestureOf<'draw'>, e: Scre
   const still = g.points.every((n, i) => Math.abs(n - g.points[i % 2]) < 4 * p.perPx);
   const note = still ? noteAt(ctx, p) : undefined;
   if (note) openNote(ctx, p, note.id);
-  else saveStroke(ctx, g);
+  else {
+    saveStroke(ctx, g);
+    if (g.snap) gestureKnown('straighten');
+    else if (recogniseShape(g.points, p.perPx)) moment('roughShape');
+  }
 };

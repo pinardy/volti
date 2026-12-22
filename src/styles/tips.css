@@ -1,1 +1,121 @@
-/* ---- The tips panel and hints ---- */
+/* ---- The tips panel ----
+   Read from a music stand, at arm's length: large words, one gesture to a row. */
+.tips {
+  padding-top: 0;
+  outline: none;
+}
+
+.tips ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.drawer .tips .drawer-subhead {
+  margin: 24px 4px 4px;
+}
+
+.drawer .tips .drawer-subhead:first-child {
+  margin-top: 4px;
+}
+
+.tip {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 60px;
+  padding: 8px 4px;
+  border-bottom: 1px solid var(--line);
+}
+
+.tip:last-child {
+  border-bottom: 0;
+}
+
+.tip-picture {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  color: var(--text);
+}
+
+.tip-picture > svg[viewBox='0 0 40 40'] {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.tip-picture .tip-page {
+  stroke: var(--muted);
+  stroke-width: 1.6;
+}
+
+.tip-picture .tip-dot {
+  fill: var(--blue-soft);
+  stroke: none;
+}
+
+.tip-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 16px;
+  line-height: 1.35;
+}
+
+.tip-text strong {
+  color: var(--text);
+  font-size: 18px;
+  font-weight: 600;
+}
+
+/* Keys: what they do lines up in a column of its own. */
+.tip-subhead {
+  margin: 18px 4px 4px;
+  color: var(--muted);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.tip-key-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  min-height: 42px;
+  padding: 5px 4px;
+}
+
+.tip-keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.tips kbd {
+  min-width: 30px;
+  padding: 3px 8px;
+  border: 1px solid var(--line);
+  border-bottom-width: 2px;
+  border-radius: 7px;
+  background: var(--bar-2);
+  font: 550 15px/1.4 var(--ui);
+  text-align: center;
+  white-space: nowrap;
+}
+
+/* The tools are single letters, so two columns of them fit. */
+.tips .tip-tools {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: 12px;
+}
+
+.tip-tools li {
+  grid-template-columns: auto minmax(0, 1fr);
+}

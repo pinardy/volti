@@ -1,3 +1,4 @@
+import { gestureKnown, moment, type Hint } from '../hints';
 import type { PagePoint, Settings } from '../types';
 import { DEFAULT_SETTINGS } from './shared';
 import type { Slice, State } from './state';
@@ -27,6 +28,8 @@ export interface InterfaceSlice {
   toast: { text: string; at: number; action?: ToastAction } | null;
   /** The one-time picture of the tap zones has been dismissed. */
   gestureHintSeen: boolean;
+  /** One-time hints that need not be shown (again): shown before, or about something the person does already. */
+  hintsSeen: Hint[];
   /** Performance lock: only page turns and jump links work. */
   locked: boolean;
   /** Turn pages by turning your head (front camera). On for this visit only. */
@@ -44,6 +47,7 @@ export interface InterfaceSlice {
   /** Explain why a finger left no mark (shown a few times at most, and never once a stylus is in use). */
   hintStylusOnly(): void;
   dismissGestureHint(): void;
+  rememberHint(hint: Hint): void;
   setLocked(locked: boolean): void;
   setFaceTurns(on: boolean): void;
 }
@@ -60,6 +64,7 @@ export const interfaceSlice: Slice<InterfaceSlice> = (set, get, { keeper }) => (
   loupe: false,
   toast: null,
   gestureHintSeen: false,
+  hintsSeen: [],
   locked: false,
   faceTurns: false,
 
@@ -92,6 +97,7 @@ export const interfaceSlice: Slice<InterfaceSlice> = (set, get, { keeper }) => (
   },
 
   setBarsVisible(barsVisible) {
+    if (barsVisible && !get().barsVisible) moment('pause');
     set({ barsVisible });
   },
 
@@ -102,6 +108,7 @@ export const interfaceSlice: Slice<InterfaceSlice> = (set, get, { keeper }) => (
   },
 
   setLoupe(loupe) {
+    if (loupe) gestureKnown('loupe');
     set({ loupe });
   },
 
@@ -119,6 +126,14 @@ export const interfaceSlice: Slice<InterfaceSlice> = (set, get, { keeper }) => (
     if (get().gestureHintSeen) return;
     set({ gestureHintSeen: true });
     keeper.saveOwn('gestureHintSeen', null, true);
+  },
+
+  rememberHint(hint) {
+    const before = get().hintsSeen;
+    if (before.includes(hint)) return;
+    const hintsSeen = [...before, hint];
+    set({ hintsSeen });
+    keeper.saveOwn('hintsSeen', before, hintsSeen);
   },
 
   setLocked(locked) {
