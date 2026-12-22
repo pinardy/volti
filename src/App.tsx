@@ -14,6 +14,7 @@ import { ToolsCard } from './components/ToolsCard';
 import { TopBar } from './components/TopBar';
 import { Viewer } from './components/Viewer';
 import { TipsPanel } from './components/TipsPanel';
+import { useBackCloses } from './back';
 import { TourCard } from './components/TourCard';
 import { Welcome } from './components/Welcome';
 import { Loupe } from './components/Loupe';
@@ -295,6 +296,14 @@ export default function App() {
   useHints();
   const pendingLink = useStore((s) => s.pendingLink);
   const locked = useStore((s) => s.locked);
+  // Back closes what was opened last: see back.ts. Without a score or under the lock there are no tools to put away.
+  const panelOpen = useStore((s) => s.panel !== null);
+  const loupe = useStore((s) => s.loupe);
+  useBackCloses(annotating && !!activeId && !locked, () => useStore.getState().setAnnotating(false));
+  useBackCloses(!!pendingLink, () => useStore.getState().cancelLink());
+  useBackCloses(panelOpen, () => useStore.getState().setPanel(null));
+  useBackCloses(toolsOpen, () => useStore.getState().setToolsOpen(false));
+  useBackCloses(loupe, () => useStore.getState().setLoupe(false));
   const rev = useStore((s) => (s.activeId ? (s.scores[s.activeId]?.rev ?? 0) : 0));
   const stageRef = useRef<HTMLElement>(null);
   const coverRef = useRef<HTMLDivElement>(null);

@@ -3,6 +3,7 @@ import { flushSync } from 'react-dom';
 import { failureText } from '../failure';
 import { usePresence } from '../presence';
 import { guardScroll, startReorder } from '../reorder';
+import { useBackCloses } from '../back';
 import { useStore } from '../store';
 import type { Layout, PaperMode, Settings, Theme } from '../types';
 import { Icon, type IconName } from './Icon';
@@ -294,6 +295,8 @@ export function TopBar() {
   // Which ends of the tab bar have more tabs scrolled out of sight.
   const [more, setMore] = useState({ left: false, right: false });
 
+  useBackCloses(menuOpen, () => setMenuOpen(false));
+  useBackCloses(listOpen, () => setListOpen(false));
   // Escape closes whichever menu is open, before it does anything else.
   useEffect(() => {
     if (!menuOpen && !listOpen) return;

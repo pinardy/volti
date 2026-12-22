@@ -134,6 +134,8 @@ function Keys({ keys, children }: { keys: string[]; children: ReactNode }) {
   );
 }
 
+/** Where there is a Back button or swipe, it closes things as Esc does: see back.ts. */
+const ANDROID = /Android/.test(navigator.userAgent);
 const MOD = /Mac|iP(ad|hone)/.test(navigator.platform) ? '⌘' : 'Ctrl ';
 
 /** What the gestures and tools do, for finding the ones nobody would guess. Said as the settings have it now. */
@@ -260,7 +262,7 @@ export function TipsPanel() {
             <Keys keys={['G']}>Go to a bar or letter</Keys>
             <Keys keys={[`${MOD}F`]}>Find in this score</Keys>
             <Keys keys={[`${MOD}Z`]}>Undo. With Shift, redo</Keys>
-            <Keys keys={['Esc']}>Close, or stop marking</Keys>
+            <Keys keys={ANDROID ? ['Esc', 'Back'] : ['Esc']}>Close, or stop marking</Keys>
             <Keys keys={['?']}>These tips</Keys>
           </ul>
           <h3 className="tip-subhead">Tools</h3>

@@ -18,6 +18,7 @@ The name comes from *volti subito* (V.S.), the marking that tells you to turn th
 - ✂️ **Edit pages**: crop margins, drag pages into a new order, rotate, delete or insert pages.
 - 📥 **Open with Volti**: once installed, open PDFs from the file manager (Chrome or Edge on a computer) or send them from the share sheet (Android). A PDF already in the library opens instead of being added twice.
 - 📚 **Library**: search, folders, setlists, bookmarks and jump links for repeats.
+- ↩️ **Back** on Android closes what is open (the tools, a panel, a menu) before it leaves the app.
 - 🎼 **Try it** without a PDF to hand: a short sample score comes with the app, with its letters and bars marked. **Take the tour** walks through five things on it: turning, marking, going to a letter, fixing a bad page turn and flagging a spot.
 - 💡 **Tips** lists every gesture and key (⋯ > Tips, or ? on a keyboard).
 - 📷 **Scan** paper music with the camera into a PDF score.
