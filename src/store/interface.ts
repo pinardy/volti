@@ -7,7 +7,7 @@ export interface ToastAction {
   run(): void;
 }
 
-type Panel = 'library' | 'search' | 'marks' | 'overview' | 'crop' | 'scan' | 'layers' | 'pages' | 'goto' | 'flags' | null;
+type Panel = 'library' | 'search' | 'marks' | 'overview' | 'crop' | 'scan' | 'layers' | 'pages' | 'goto' | 'flags' | 'tips' | null;
 
 let stylusHints = 0;
 
