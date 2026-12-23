@@ -5,12 +5,14 @@ import { uid, type Score } from '../types';
 import type { Slice } from './state';
 
 export interface ImportingSlice {
-  /** A PDF being added needs its password. */
-  passwordAsk: { fileName: string; wrong: boolean; answer(password: string | null): void } | null;
+  /** A PDF being added, or put in a score's place, needs its password. `decline` is what the way out is called. */
+  passwordAsk: { fileName: string; wrong: boolean; decline: string; answer(password: string | null): void } | null;
   /** Progress of an import of several files. */
   importing: { done: number; total: number } | null;
 
   importFiles(files: File[]): Promise<void>;
+  /** Ask for the password of a PDF. Null when the person gives up. */
+  askPassword(fileName: string, wrong: boolean, decline?: string): Promise<string | null>;
 }
 
 /** How many imports are under way. A single file has no progress to show, and is not to be interrupted either. */
@@ -18,19 +20,19 @@ let underWay = 0;
 export const isImporting = () => underWay > 0;
 
 export const importingSlice: Slice<ImportingSlice> = (set, get, { keeper }) => {
-  /** Ask for the password of a PDF being added. Null when the person gives up. */
-  const askPassword = (fileName: string, wrong: boolean) =>
+  const askPassword = (fileName: string, wrong: boolean, decline = 'Do not add') =>
     new Promise<string | null>((resolve) => {
       const answer = (password: string | null) => {
         set({ passwordAsk: null });
         resolve(password);
       };
-      set({ passwordAsk: { fileName, wrong, answer } });
+      set({ passwordAsk: { fileName, wrong, decline, answer } });
     });
 
   return {
     passwordAsk: null,
     importing: null,
+    askPassword,
 
     async importFiles(files) {
       const added: string[] = [];

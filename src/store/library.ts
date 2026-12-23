@@ -8,7 +8,8 @@ import type { PenSetup } from './pen';
 import { DEFAULT_SETTINGS, pendingDeletes, without, withoutPages } from './shared';
 import type { Slice } from './state';
 
-const UNDO_MS = 7000;
+/** How long a deleted score, or a PDF that was replaced, can be brought back. */
+export const UNDO_MS = 7000;
 
 export interface LibrarySlice {
   ready: boolean;
@@ -27,6 +28,8 @@ export interface LibrarySlice {
   removeScore(id: string): Promise<void>;
   /** Drop everything cached for a score whose pages were just edited. */
   pagesEdited(scoreId: string): Promise<void>;
+  /** Whether something marked on a score, or changed about it, is still on its way to storage. */
+  isSaving(scoreId: string): boolean;
   /** Re-read scores and setlists from storage (after a restore). */
   reloadLibrary(): Promise<void>;
   createFolder(name: string): void;
@@ -154,6 +157,8 @@ export const librarySlice: Slice<LibrarySlice> = (set, get, { keeper, saveScore,
     await get().reloadLibrary();
     set((s) => ({ history: without(s.history, scoreId), selection: null }));
   },
+
+  isSaving: (scoreId) => keeper.isSaving(scoreId),
 
   async reloadLibrary() {
     await keeper.refreshAll();

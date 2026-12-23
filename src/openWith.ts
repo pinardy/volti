@@ -63,7 +63,7 @@ export async function openReceived(files: File[]) {
 }
 
 /** A score whose stored PDF is byte for byte this file. */
-async function sameScore(file: File): Promise<string | null> {
+export async function sameScore(file: File): Promise<string | null> {
   const candidates = Object.values(useStore.getState().scores).filter((score) => score.bytes === file.size);
   if (!candidates.length) return null;
   const bytes = new Uint8Array(await file.arrayBuffer());

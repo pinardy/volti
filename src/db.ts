@@ -162,3 +162,48 @@ export async function replaceScores(entries: { score: Score; file?: ArrayBuffer;
     throw tx.error ?? error;
   }
 }
+
+/** A score as it is stored: its record, and its markings page by page. */
+export interface StoredScore {
+  score: Score;
+  records: { page: number; items: Item[] }[];
+}
+
+/**
+ * Put another PDF in a score's place, with what `edit` makes of the record and the markings that are stored
+ * at that moment. All or nothing, as above: if the window closes half-way or storage runs out, the old file
+ * and its markings are still there. When `edit` throws, nothing is changed either.
+ * Gives back what was stored before, the old file with it, and what is stored now. Null when the score is gone.
+ */
+export async function replaceFile(scoreId: string, file: ArrayBuffer, edit: (stored: StoredScore) => StoredScore): Promise<{ before: StoredScore & { file?: ArrayBuffer }; after: StoredScore } | null> {
+  const tx = (await db()).transaction(['scores', 'files', 'annotations'], 'readwrite');
+  tx.done.catch(() => {});
+  const annotations = tx.objectStore('annotations');
+  const [score, old, rows] = await Promise.all([tx.objectStore('scores').get(scoreId), tx.objectStore('files').get(scoreId), annotations.index('byScore').getAll(scoreId)]);
+  if (!score) return null;
+  const before: StoredScore = { score, records: rows.map(({ page, items }) => ({ page, items })) };
+  let after: StoredScore;
+  const work: Promise<unknown>[] = [tx.done];
+  try {
+    after = edit(before);
+    // One at a time: when a later one is refused, the earlier ones are in the list to be waited for.
+    work.push(tx.objectStore('files').put(file, scoreId));
+    work.push(tx.objectStore('scores').put(after.score));
+    // Only the pages whose markings are different now are written.
+    const was = new Map(before.records.map((r) => [r.page, r.items]));
+    const kept = new Set(after.records.filter((r) => r.items.length).map((r) => r.page));
+    for (const { page } of before.records) if (!kept.has(page)) work.push(annotations.delete([scoreId, page]));
+    for (const { page, items } of after.records) if (items.length && items !== was.get(page)) work.push(annotations.put({ scoreId, page, items }));
+  } catch (error) {
+    tx.abort();
+    await Promise.allSettled(work);
+    throw error;
+  }
+  try {
+    await Promise.all(work);
+  } catch (error) {
+    await Promise.allSettled(work);
+    throw tx.error ?? error;
+  }
+  return { before: { ...before, file: old }, after };
+}

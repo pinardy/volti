@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { create } from 'zustand';
 import { failureText } from '../failure';
 import { usePresence } from '../presence';
@@ -12,6 +12,7 @@ import { useStore } from '../store';
 import type { LibrarySort, LibraryView, Score, Setlist } from '../types';
 import type { OpenedBackup, RestoreMode } from '../backup';
 import { pickFile } from '../files';
+import { readReplacement, type Replacement } from '../replacing';
 import { Icon, type IconName } from './Icon';
 
 function megabytes(bytes: number) {
@@ -82,6 +83,36 @@ function DetailsForm({ score, onDone }: { score: Score; onDone(): void }) {
     if (name && !tags.includes(name)) setTags([...tags, name]);
     setNewFolder('');
   };
+  // Another PDF for this score: being read or stored, or waiting for an answer about its number of pages.
+  const [replacing, setReplacing] = useState(false);
+  const [asking, setAsking] = useState<Replacement | null>(null);
+  // On a phone the question would open below the edge of the screen.
+  const askingRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    askingRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [asking]);
+  const replace = async () => {
+    const [file] = await pickFile('application/pdf,.pdf');
+    if (!file) return;
+    setAsking(null);
+    setReplacing(true);
+    try {
+      const replacement = await readReplacement(score.id, file);
+      if (replacement?.question) setAsking(replacement);
+      else await replacement?.run();
+    } finally {
+      setReplacing(false);
+    }
+  };
+  const answer = async (replacement: Replacement) => {
+    setAsking(null);
+    setReplacing(true);
+    try {
+      await replacement.run();
+    } finally {
+      setReplacing(false);
+    }
+  };
   return (
     <form
       className="details-form"
@@ -135,6 +166,23 @@ function DetailsForm({ score, onDone }: { score: Score; onDone(): void }) {
       <p className="details-info">
         {score.pageCount} {score.pageCount === 1 ? 'page' : 'pages'}, {megabytes(score.bytes)}
       </p>
+      <div className="details-replace">
+        <button className="btn" type="button" disabled={replacing} onClick={() => void replace()}>
+          {replacing ? 'Replacing…' : 'Replace the PDF…'}
+        </button>
+        <p className="details-info">For a corrected part or a cleaner copy. Your markings stay.</p>
+      </div>
+      {asking && (
+        <div className="notice replace-choice" role="alertdialog" aria-label="Replace the PDF" ref={askingRef}>
+          <p>{asking.question}</p>
+          <button className="btn btn-primary" type="button" autoFocus onClick={() => void answer(asking)}>
+            Replace
+          </button>
+          <button className="btn" type="button" onClick={() => setAsking(null)}>
+            Cancel
+          </button>
+        </div>
+      )}
       <div className="tool-row">
         <button className="btn btn-primary" type="submit">
           Save

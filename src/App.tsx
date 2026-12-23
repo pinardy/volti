@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AnnotatePalette, PaletteHandle } from './components/AnnotatePalette';
 import { BottomBar } from './components/BottomBar';
 import { FlagsPanel } from './components/FlagsPanel';
@@ -25,6 +25,7 @@ import { SearchPanel } from './components/SearchPanel';
 import { isPdf } from './files';
 import { startHints, toastMs } from './hints';
 import { receiveFiles } from './openWith';
+import { forgetDrawn } from './pdf';
 import { usePresence } from './presence';
 import { takesColour, useStore } from './store';
 import { isImporting } from './store/importing';
@@ -306,6 +307,21 @@ function ImportProgress() {
   );
 }
 
+/**
+ * When the pages of the score on screen are replaced (edited, restored, another PDF put in their place), the
+ * viewer showing the old pages gives their pictures back to the page cache as it goes, and the viewer that
+ * follows would find them there and show them. This sits in front of the viewer, so it has its turn in
+ * between: after the old viewer has gone, and before the new one looks.
+ */
+function FreshPages({ scoreId, rev }: { scoreId: string; rev: number }) {
+  const last = useRef({ scoreId, rev });
+  useLayoutEffect(() => {
+    if (last.current.scoreId === scoreId && last.current.rev !== rev) forgetDrawn(scoreId);
+    last.current = { scoreId, rev };
+  }, [scoreId, rev]);
+  return null;
+}
+
 export default function App() {
   const ready = useStore((s) => s.ready);
   const activeId = useStore((s) => s.activeId);
@@ -499,6 +515,7 @@ export default function App() {
     <div className={`app${barsOver ? ' bars-over' : ''}${barsOff || lockOn ? ' bars-off' : ''}${lockOn ? ' is-locked' : ''}`}>
       <TopBar />
       <main className={`stage${annotating && activeId && !lockOn ? ` palette-${paletteDock}` : ''}`} ref={stageRef}>
+        {activeId && <FreshPages scoreId={activeId} rev={rev} />}
         {activeId ? <Viewer key={`${activeId}:${rev}`} scoreId={activeId} /> : <Welcome />}
         {/* Holds a still picture of the previous score while a newly opened tab draws its pages. */}
         <div className="viewer-cover" ref={coverRef} />

@@ -76,6 +76,15 @@ export function onDocClosed(listener: (scoreId: string) => void) {
   return () => void closeListeners.delete(listener);
 }
 
+/**
+ * Throw away what was drawn from a score's PDF, without closing the PDF. `forgetDoc` does it when the file is
+ * replaced, but a viewer still showing the old pages hands their pictures back to be kept as it goes, after
+ * that. So the viewer that takes its place asks once more (see FreshPages in App.tsx).
+ */
+export function forgetDrawn(scoreId: string) {
+  closeListeners.forEach((listener) => listener(scoreId));
+}
+
 export function releaseDoc(scoreId: string) {
   const doc = docs.get(scoreId);
   docs.delete(scoreId);
@@ -163,6 +172,21 @@ export async function inspectPdf(original: ArrayBuffer, askPassword: (wrong: boo
   }
   try {
     return { pages, title, author, buffer: asked ? await unlocked(doc, title, author) : original };
+  } finally {
+    await doc.loadingTask.destroy();
+  }
+}
+
+/** The size in points of each page of a PDF that is not a score's own (yet), as displayed, from page 1 as far as `upTo`. */
+export async function pageSizesOf(data: ArrayBuffer, upTo = Infinity): Promise<{ w: number; h: number }[]> {
+  const doc = await open(new Uint8Array(data.slice(0)));
+  try {
+    const found: { w: number; h: number }[] = [];
+    for (let n = 1; n <= Math.min(doc.numPages, upTo); n++) {
+      const viewport = (await doc.getPage(n)).getViewport({ scale: 1 });
+      found.push({ w: viewport.width, h: viewport.height });
+    }
+    return found;
   } finally {
     await doc.loadingTask.destroy();
   }
