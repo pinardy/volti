@@ -2,6 +2,7 @@ import type { PDFDocument, PDFPage } from 'pdf-lib';
 import { checkItems } from './check';
 import * as db from './db';
 import { rotateItem, rotatePoint } from './geometry';
+import { afterEdit, orderOf } from './playOrder';
 import { layersOf, layerOf, uid, type Bookmark, type Crop, type Item, type JumpLink, type Layer, type Score } from './types';
 
 /** One page in the edited score: a page of some score (this one or another), or a blank page. */
@@ -114,6 +115,8 @@ function remap(score: Score, built: Built) {
 export interface EditResult {
   pageCount: number;
   newScore: Score | null;
+  /** The score had a play order that could not be kept: pages were added that have no place in it. */
+  orderLost: boolean;
 }
 
 /** Rebuild a score from an edited page list. Pages marked `out` become a new score. */
@@ -133,8 +136,12 @@ export async function applyPageEdits(score: Score, plan: PlanPage[], scores: Rec
 
   const kept = await build(keep, score.id, scores, sources);
   const theirLayers = kept.layers.filter((l) => !layersOf(score).some((x) => x.id === l.id));
+  // The play order follows the pages to their new numbers, where that can be done exactly (see playOrder.ts).
+  const { playOrder: _was, ...rest } = score;
+  const played = afterEdit(orderOf(score), keep.map((p) => (p.src === score.id ? p.page : null)));
   const next: Score = {
-    ...score,
+    ...rest,
+    ...(played.order ? { playOrder: played.order } : {}),
     ...remap(score, kept),
     pageCount: keep.length,
     bytes: kept.bytes.byteLength,
@@ -168,5 +175,5 @@ export async function applyPageEdits(score: Score, plan: PlanPage[], scores: Rec
     if (error instanceof DOMException && error.name === 'QuotaExceededError') throw new Error('No storage left to save the pages, so nothing was changed. Delete some scores and try again.');
     throw error;
   }
-  return { pageCount: keep.length, newScore };
+  return { pageCount: keep.length, newScore, orderLost: played.lost };
 }

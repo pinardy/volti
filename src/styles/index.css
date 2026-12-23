@@ -47,3 +47,5 @@
 @import './tour.css';
 /* The way back after a jump */
 @import './way-back.css';
+/* Play order: its panel, and which time through a page this is */
+@import './play-order.css';

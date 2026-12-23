@@ -3,7 +3,7 @@ import * as db from '../db';
 import type { Hint } from '../hints';
 import { loadDoc } from '../pdf';
 import { recallSession } from '../session';
-import type { CustomStamp, Score, Settings } from '../types';
+import type { CustomStamp, Position, Score, Settings } from '../types';
 import type { PenSetup } from './pen';
 import { DEFAULT_SETTINGS, pendingDeletes, without, withoutPages } from './shared';
 import type { Slice } from './state';
@@ -66,7 +66,14 @@ export const librarySlice: Slice<LibrarySlice> = (set, get, { keeper, saveScore,
     const activeId = session?.activeId && tabs.includes(session.activeId) ? session.activeId : (tabs[0] ?? null);
     // Start opening the score on the stand now, while the screen is being put together, rather than after.
     if (activeId) void loadDoc(activeId).catch(() => {});
-    const positions = Object.fromEntries(scoreList.map((s) => [s.id, { page: Math.min(session?.pages?.[s.id] ?? (s.lastPage || 1), s.pageCount), half: false }]));
+    const positions = Object.fromEntries(
+      scoreList.map((s): [string, Position] => {
+        const page = Math.min(session?.pages?.[s.id] ?? (s.lastPage || 1), s.pageCount);
+        // Which time through the page it was, for a score with a play order. One that no longer fits is put right at the next turn.
+        const step = session?.steps?.[s.id];
+        return [s.id, typeof step === 'number' && Number.isInteger(step) ? { page, half: false, step } : { page, half: false }];
+      }),
+    );
     set({ ready: true, scores, setlists, tabs, activeId, positions, settings: { ...DEFAULT_SETTINGS, ...settings }, customStamps: customStamps ?? [] });
     set({ lastBackupAt: lastBackupAt ?? null, backupSnoozedUntil: backupSnoozedUntil ?? 0, gestureHintSeen: !!gestureHintSeen, hintsSeen: hintsSeen ?? [] });
     // The pen as it was left: tool, colours and each tool's size.

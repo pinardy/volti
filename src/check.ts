@@ -145,6 +145,7 @@ export function checkScore(data: unknown): Score | null {
     places: () => checkList(data.places, checkPlace(n)).good,
     flags: () => checkList(data.flags, checkFlag(n)).good,
     cutPages: () => checkList(data.cutPages, checkPage(n)).good,
+    playOrder: () => checkList(data.playOrder, checkPage(n)).good,
     layers: () => checkList(data.layers, checkLayer).good,
     crop: () => checkCrop(data.crop),
     pageCrops: () => (isFields(data.pageCrops) ? Object.fromEntries(Object.entries(data.pageCrops).filter(([page, crop]) => isPageOf(Number(page), n) && checkCrop(crop))) : {}),

@@ -3,6 +3,7 @@ import * as db from './db';
 import type { StoredScore } from './db';
 import { stretchItem } from './geometry';
 import { applyChanges, rebase } from './merge';
+import { afterReplace, orderOf } from './playOrder';
 import type { Item, PagePoint, Score } from './types';
 
 /**
@@ -47,8 +48,12 @@ export function fitToPages({ score, records }: StoredScore, was: Size[], now: Si
     return s ? { ...point, x: round(point.x * s.sx), y: round(point.y * s.sy) } : point;
   };
 
+  const { playOrder: _was, ...rest } = score;
+  // The play order stays as it is where it still fits (see playOrder.ts).
+  const played = afterReplace(orderOf(score), score.pageCount, pageCount).order;
   const next: Score = {
-    ...score,
+    ...rest,
+    ...(played ? { playOrder: played } : {}),
     pageCount,
     bytes,
     lastPage: Math.min(score.lastPage || 1, pageCount),
@@ -99,6 +104,7 @@ export function questionFor(stored: StoredScore, pageCount: number): string | nu
   const had = stored.score.pageCount;
   if (pageCount === had) return null;
   let text = `The new PDF has ${pagesOf(pageCount)} and this score has ${had}. Markings stay on the same page numbers.`;
+  if (afterReplace(orderOf(stored.score), had, pageCount).lost) text += ' The play order will not fit any more, so the pages will be played in the order of the PDF.';
   if (pageCount > had) return text;
   const lost = lostPast(stored, pageCount);
   const leading = [lost.bookmarks && count(lost.bookmarks, 'bookmark', 'bookmarks'), lost.links && count(lost.links, 'jump link', 'jump links')].filter(Boolean).join(' and ');

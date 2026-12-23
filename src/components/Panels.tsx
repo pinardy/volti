@@ -6,6 +6,7 @@ import { usePresence } from '../presence';
 import { usePaper } from '../paper';
 import { pageKey, useStore } from '../store';
 import { applyPageEdits, isUnchanged, planOf, type PlanPage } from '../pageEdit';
+import { ORDER_LOST } from '../playOrder';
 import { guardScroll, startReorder } from '../reorder';
 import { readOutline, type OutlineEntry } from '../pdf';
 import { layerOf, layersOf, scaleMarks, uid, type Crop, type Item, type Score } from '../types';
@@ -67,12 +68,14 @@ interface ThumbProps {
   label?: string;
   rotate?: number;
   dim?: boolean;
+  /** For what only one panel shows about a page. */
+  className?: string;
   onPick(): void;
   /** Lets the page be dragged to a new place. */
   onDragStart?(e: ReactPointerEvent<HTMLButtonElement>): void;
 }
 
-export function Thumb({ scoreId, page, current, title, note, label, rotate = 0, dim, onPick, onDragStart }: ThumbProps) {
+export function Thumb({ scoreId, page, current, title, note, label, rotate = 0, dim, className, onPick, onDragStart }: ThumbProps) {
   const ref = useRef<HTMLButtonElement>(null);
   const rev = useStore((s) => s.scores[scoreId]?.rev ?? 0);
   const cleanUp = useStore((s) => !!s.scores[scoreId]?.cleanUp);
@@ -114,7 +117,7 @@ export function Thumb({ scoreId, page, current, title, note, label, rotate = 0, 
   const turn = rotate ? { transform: `rotate(${rotate}deg)${sideways ? ` scale(${Math.min(pt.w / pt.h, pt.h / pt.w)})` : ''}` } : {};
 
   return (
-    <button ref={ref} className={`thumb${current ? ' is-current' : ''}${dim ? ' is-dim' : ''}`} onClick={onPick} onPointerDown={onDragStart} aria-pressed={label !== undefined ? current : undefined} aria-label={label ?? `Page ${page}${title ? `, ${title}` : ''}`}>
+    <button ref={ref} className={`thumb${current ? ' is-current' : ''}${dim ? ' is-dim' : ''}${className ? ` ${className}` : ''}`} onClick={onPick} onPointerDown={onDragStart} aria-pressed={label !== undefined ? current : undefined} aria-label={label ?? `Page ${page}${title ? `, ${title}` : ''}`}>
       <span className="thumb-page" style={{ ...(pt ? { aspectRatio: `${pt.w} / ${pt.h}` } : {}), ...turn }}>
         {src && <img src={src} alt="" draggable={false} />}
         {pt && items.length > 0 && <StaticInk items={items} w={pt.w} h={pt.h} />}
@@ -198,7 +201,8 @@ function PageEditor({ score, onDone }: { score: Score; onDone(): void }) {
       const r = await applyPageEdits(score, plan, scores, newName);
       await pagesEdited(score.id);
       setPosition(score.id, { page: Math.min(useStore.getState().positions[score.id]?.page ?? 1, r.pageCount), half: false });
-      showToast(r.newScore ? `Saved. ${r.newScore.pageCount} ${r.newScore.pageCount === 1 ? 'page' : 'pages'} moved to “${r.newScore.name}”, in your library.` : 'Pages saved.');
+      const saved = r.newScore ? `Saved. ${r.newScore.pageCount} ${r.newScore.pageCount === 1 ? 'page' : 'pages'} moved to “${r.newScore.name}”, in your library.` : 'Pages saved.';
+      showToast(r.orderLost ? `${saved} ${ORDER_LOST}` : saved);
       onDone();
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'The pages could not be saved.');
@@ -324,6 +328,12 @@ export function OverviewPanel() {
     <div className={`overview paper-${paper}${closing ? ' is-closing' : ''}`} role="dialog" aria-label={`Pages of ${score.name}`}>
       <div className="overview-head">
         <h2>{editing ? `Edit pages: ${score.name}` : score.name}</h2>
+        {!editing && (
+          <button className="btn order-open" onClick={() => setPanel('order')}>
+            <Icon name="repeat" size={18} />
+            Play order
+          </button>
+        )}
         {!editing && (
           <button className="btn" onClick={() => setEditing(true)}>
             <Icon name="pages" size={18} />

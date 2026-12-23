@@ -188,6 +188,8 @@ export interface Score {
   flags?: Flag[];
   /** Pages that are cut whole. Turning skips them. */
   cutPages?: number[];
+  /** The pages in the order they are played, where a repeat brings some more than once. Absent: the order of the PDF. See playOrder.ts. */
+  playOrder?: number[];
   composer?: string;
   tags?: string[];
   openedAt?: number;
@@ -268,6 +270,8 @@ export interface Position {
   page: number;
   /** Half-turn state: the top half already shows the next page. */
   half: boolean;
+  /** Where the reader is in the score's play order, which can have the same page more than once. Only for a score that has one. */
+  step?: number;
 }
 
 export const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);

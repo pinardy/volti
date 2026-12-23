@@ -9,6 +9,8 @@ export interface Session {
   activeId: string | null;
   /** The page of each open score. Only in what a window remembers: the device keeps it with the score. */
   pages?: Record<string, number>;
+  /** Where each open score is in its play order, for those that have one. Only in what a window remembers. */
+  steps?: Record<string, number>;
 }
 
 const KEY = 'session';
@@ -23,9 +25,9 @@ export async function recallSession(): Promise<Session | undefined> {
   return getValue<Session>(KEY);
 }
 
-export function rememberSession({ tabs, activeId, pages }: Required<Session>, tabsChanged: boolean) {
+export function rememberSession({ tabs, activeId, pages, steps }: Required<Session>, tabsChanged: boolean) {
   try {
-    sessionStorage.setItem(KEY, JSON.stringify({ tabs, activeId, pages } satisfies Session));
+    sessionStorage.setItem(KEY, JSON.stringify({ tabs, activeId, pages, steps } satisfies Session));
   } catch {
     // Private browsing or full: only the device remembers.
   }

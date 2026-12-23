@@ -121,6 +121,43 @@ describe('what was on a page goes along with it', () => {
     expect(Object.keys(await items(newScore!.id))).toEqual(['1', '2']);
   });
 
+  describe('and so does its place in the play order', () => {
+    const played = { ...score, playOrder: [1, 2, 3, 2, 3, 4] };
+    const blank: PlanPage = { key: 'blank', src: null, page: 0, rotate: 0, out: false };
+
+    it('when pages are moved: what is played stays the same, under the new numbers', async () => {
+      expect(await edit(plan(1, 3, 2, 4), played)).toMatchObject({ orderLost: false });
+      expect((await saved()).playOrder).toEqual([1, 3, 2, 3, 2, 4]);
+    });
+
+    it('when one is deleted: it leaves the order', async () => {
+      await edit(plan(1, 2, 4), played);
+      expect((await saved()).playOrder).toEqual([1, 2, 2, 3]);
+    });
+
+    it('when one moves to a new score, which is played in the order of its PDF', async () => {
+      const pages = planOf(score);
+      pages[3].out = true;
+      const { newScore } = await edit(pages, played);
+      expect((await saved()).playOrder).toEqual([1, 2, 3, 2, 3]);
+      expect(await saved(newScore!.id)).not.toHaveProperty('playOrder');
+    });
+
+    it('but it is given up when a page is added or copied, and that is told', async () => {
+      expect(await edit([...plan(1, 2), blank, ...plan(3, 4)], played)).toMatchObject({ pageCount: 5, orderLost: true });
+      expect(await saved()).not.toHaveProperty('playOrder');
+    });
+
+    it('a copy of a page has no place in it either', async () => {
+      expect(await edit([...plan(1, 2), { ...planOf(score)[1], key: 'copy' }, ...plan(3, 4)], played)).toMatchObject({ orderLost: true });
+      expect(await saved()).not.toHaveProperty('playOrder');
+    });
+
+    it('nothing is told for a score that had none', async () => {
+      expect(await edit([...plan(1, 2), blank, ...plan(3, 4)])).toMatchObject({ orderLost: false });
+    });
+  });
+
   it('when a marking on it is damaged or from a newer version: it is kept as it is', async () => {
     const odd = [{ id: 'x', type: 'stroke', tool: 'pen', color: '#000000', width: 2 }, { id: 'y', type: 'hologram', depth: 3 }] as unknown as Item[];
     await db.putItems('suite', 3, odd);

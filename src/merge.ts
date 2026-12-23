@@ -88,6 +88,8 @@ function mergeValues(now: unknown[], from: unknown[], to: unknown[], repeats: bo
 function merge(now: unknown, from: unknown, to: unknown, field = ''): unknown {
   if (same(from, to)) return now;
   if (same(now, from)) return to;
+  // A play order has the same page more than once, in an order that matters: it is one thing, and the last one set stands.
+  if (field === 'playOrder') return to;
   if (Array.isArray(to)) {
     const [mine, base] = [now, from].map((list) => (Array.isArray(list) ? (list as unknown[]) : []));
     if ([...mine, ...base, ...(to as unknown[])].every(isListed)) return rebase(mine as Listed[], base as Listed[], to as Listed[]);
