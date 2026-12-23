@@ -3,6 +3,7 @@ import * as db from './db';
 import { failureText } from './failure';
 import { sameScore } from './openWith';
 import { PasswordDeclined, inspectPdf, pageSizesOf } from './pdf';
+import { ORDER_LOST, afterReplace, orderOf } from './playOrder';
 import { ScoreChanged, questionFor, swapBack, swapPdf, type Size, type Swap } from './replacePdf';
 import { useStore } from './store';
 import { UNDO_MS } from './store/library';
@@ -114,7 +115,8 @@ export async function readReplacement(scoreId: string, file: File): Promise<Repl
 
       const done = swap;
       const pages = done.after.score.pageCount;
-      const text = pages === done.before.score.pageCount ? 'PDF replaced. Your markings are where they were.' : `PDF replaced. It has ${pages} ${pages === 1 ? 'page' : 'pages'} now, with your markings on the same page numbers.`;
+      let text = pages === done.before.score.pageCount ? 'PDF replaced. Your markings are where they were.' : `PDF replaced. It has ${pages} ${pages === 1 ? 'page' : 'pages'} now, with your markings on the same page numbers.`;
+      if (afterReplace(orderOf(done.before.score), done.before.score.pageCount, pages).lost) text += ` ${ORDER_LOST}`;
       const old = done.before.file;
       // A score whose file was missing has nothing to go back to.
       if (!old) {

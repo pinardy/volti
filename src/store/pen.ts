@@ -1,7 +1,8 @@
+import { FULL, MAX_OWN_STAMPS, REFUSALS, makeStamp, ownKind, ownStamp, ownStampScale, isOwnKind, savedText, stampName } from '../ownStamps';
 import { STAMP_BY_KIND } from '../stamps';
 import { HIGHLIGHT_COLORS, INK_COLORS, MAX_CUSTOM_COLORS, MAX_RECENT_STAMPS, MEDIUM, MIN_OPACITY, isFading, isQuickTool, isSized, type FadingTool, type SizedTool } from '../tools';
 import { pageKey } from '../turning';
-import { uid, type CustomStamp, type EraserMode, type Item, type ShapeKind, type Tool } from '../types';
+import { scaleMarks, uid, type CustomStamp, type EraserMode, type ShapeKind, type Tool } from '../types';
 import { isWhiteout } from '../whiteout';
 import type { Slice, State } from './state';
 
@@ -17,8 +18,8 @@ const SETUP_TOOLS: Tool[] = ['cut', 'place', 'carry'];
  * on clean paper, so a stylus that began with it would wipe out notes before anyone noticed.
  */
 const putDown = (tool: Tool): Tool => (tool === 'whiteout' ? 'pen' : tool);
-/** Stamps offered before any have been chosen. */
-const STARTER_STAMPS = ['accent', 'breath', 'cresc', 'dim', 'sharp', 'watch'];
+/** Stamps offered before any have been chosen. The first is also the one in hand when a stamp of your own is no longer there. */
+export const STARTER_STAMPS = ['accent', 'breath', 'cresc', 'dim', 'sharp', 'watch'];
 /** When each stamp was last chosen in this visit. */
 const stampUsedAt = new Map<string, number>();
 /**
@@ -33,6 +34,9 @@ function withRecentStamp(recent: string[], kind: string): string[] {
   for (let i = recent.length - 1; i >= 0; i--) if ((stampUsedAt.get(recent[i]) ?? 0) < (stampUsedAt.get(recent[oldest]) ?? 0)) oldest = i;
   return recent.map((r, i) => (i === oldest ? kind : r));
 }
+
+/** The message that a stamp was saved. It sits where the stamp tray opens, so it goes once the stamps are taken up. */
+let savedNote: State['toast'] = null;
 
 export interface PenSlice {
   annotating: boolean;
@@ -57,6 +61,7 @@ export interface PenSlice {
   stampKind: string;
   /** Stamps chosen lately, offered first. Each keeps its place in the row until another replaces it. */
   recentStamps: string[];
+  /** Stamps of your own, made from markings you drew. They belong to the whole library. */
   customStamps: CustomStamp[];
   shapeKind: ShapeKind;
   eraserMode: EraserMode;
@@ -74,7 +79,9 @@ export interface PenSlice {
   setSize(size: number): void;
   setOpacity(opacity: number): void;
   setStampKind(kind: string): void;
-  saveCustomStamp(name: string, items: Item[]): void;
+  /** Keep what is selected as a stamp of your own. */
+  saveCustomStamp(): void;
+  /** Remove a stamp of your own. The message offers to bring it back. */
   deleteCustomStamp(id: string): void;
   setShapeKind(kind: ShapeKind): void;
   setEraserMode(mode: EraserMode): void;
@@ -93,6 +100,11 @@ export const penSlice: Slice<PenSlice> = (set, get, { keeper }) => {
     const items = get().items[pageKey(sel.scoreId, sel.page)] ?? [];
     const dyed = items.map((i) => (!sel.ids.includes(i.id) || i.type === 'image' || i.type === 'note' || i.type === 'cut' || i.type === 'carry' || (i.type === 'stroke' && i.tool === 'highlighter') || isWhiteout(i) || i.color === color ? i : { ...i, color }));
     if (dyed.some((item, n) => item !== items[n])) get().commitItems(sel.scoreId, sel.page, dyed);
+  };
+
+  const clearSavedNote = () => {
+    if (savedNote && get().toast === savedNote) set({ toast: null });
+    savedNote = null;
   };
 
   return {
@@ -132,6 +144,7 @@ export const penSlice: Slice<PenSlice> = (set, get, { keeper }) => {
     },
 
     setTool(tool) {
+      if (tool === 'stamp') clearSavedNote();
       const quick = isQuickTool(tool);
       set({ tool, selection: tool === 'select' ? get().selection : null, lastExtra: quick ? get().lastExtra : tool, quickInk: get().quickInk && quick });
     },
@@ -173,23 +186,63 @@ export const penSlice: Slice<PenSlice> = (set, get, { keeper }) => {
     },
 
     setStampKind(stampKind) {
+      clearSavedNote();
       set({ stampKind, tool: 'stamp', lastExtra: 'stamp', quickInk: false, recentStamps: withRecentStamp(get().recentStamps, stampKind) });
     },
 
-    saveCustomStamp(name, items) {
-      const stamp: CustomStamp = { id: uid(), name: name.trim() || 'My stamp', items };
-      const before = get().customStamps;
+    saveCustomStamp() {
+      const { selection, customStamps: before, showToast } = get();
+      if (!selection) return;
+      if (before.length >= MAX_OWN_STAMPS) return showToast(FULL);
+      // As the page shows them: stamps and text at this score's marking size.
+      const markScale = get().scores[selection.scoreId]?.markScale ?? 1;
+      const selected = scaleMarks((get().items[pageKey(selection.scoreId, selection.page)] ?? []).filter((i) => selection.ids.includes(i.id)), markScale);
+      const made = makeStamp(selected, ownStampScale(get().sizes.stamp) * markScale, uid);
+      if ('refused' in made) return showToast(REFUSALS[made.refused]);
+      const stamp: CustomStamp = { id: uid(), name: stampName(made.items, before.map((s) => s.name)), items: made.items };
+      const kind = ownKind(stamp.id);
       const customStamps = [...before, stamp];
-      set({ customStamps, stampKind: `custom:${stamp.id}`, recentStamps: withRecentStamp(get().recentStamps, `custom:${stamp.id}`) });
+      // It is the stamp in hand the next time the stamp tool is taken, and among the recent ones.
+      set({ customStamps, stampKind: kind, recentStamps: withRecentStamp(get().recentStamps, kind) });
       keeper.saveShared('customStamps', before, customStamps);
-      get().showToast(`Saved “${stamp.name}” to your stamps.`);
+      showToast(savedText(selected), {
+        label: 'Use it',
+        run: () => {
+          if (!ownStamp(get().customStamps, kind)) return;
+          set({ selection: null });
+          get().setStampKind(kind);
+        },
+      });
+      savedNote = get().toast;
     },
 
     deleteCustomStamp(id) {
       const before = get().customStamps;
+      const at = before.findIndex((s) => s.id === id);
+      if (at < 0) return;
+      const stamp = before[at];
+      const kind = ownKind(id);
+      const was = { stampKind: get().stampKind, recentStamps: get().recentStamps };
       const customStamps = before.filter((s) => s.id !== id);
-      set({ customStamps, stampKind: get().stampKind === `custom:${id}` ? 'downbow' : get().stampKind, recentStamps: get().recentStamps.filter((kind) => kind !== `custom:${id}`) });
+      const recentStamps = was.recentStamps.filter((r) => r !== kind);
+      const stampKind = was.stampKind === kind ? (recentStamps[0] ?? STARTER_STAMPS[0]) : was.stampKind;
+      set({ customStamps, stampKind, recentStamps });
       keeper.saveShared('customStamps', before, customStamps);
+      get().showToast(`Removed “${stamp.name}” from your stamps.`, {
+        label: 'Undo',
+        run: () => {
+          const now = get().customStamps;
+          if (now.some((s) => s.id === id)) return;
+          // Back where it was, as far as the stamps around it are still there.
+          const after = new Set(before.slice(at + 1).map((s) => s.id));
+          const next = now.find((s) => after.has(s.id));
+          const restored = next ? now.flatMap((s) => (s === next ? [stamp, s] : [s])) : [...now, stamp];
+          // Its place among the recent stamps, and in hand, unless those have changed since.
+          const untouched = get().recentStamps === recentStamps && get().stampKind === stampKind;
+          set({ customStamps: restored, ...(untouched ? was : {}) });
+          keeper.saveShared('customStamps', now, restored);
+        },
+      });
     },
 
     setShapeKind(shapeKind) {
@@ -209,11 +262,11 @@ export const penSlice: Slice<PenSlice> = (set, get, { keeper }) => {
       const slots = (value: unknown) => Array.isArray(value) && value.length === QUICK_SLOTS && value.every((c) => typeof c === 'string');
       if (slots(inkSlots)) set({ inkSlots });
       if (slots(highlightSlots)) set({ highlightSlots });
-      if (get().stampKind.startsWith('custom:') && !get().customStamps.some((c) => `custom:${c.id}` === get().stampKind)) set({ stampKind: 'downbow' });
+      if (isOwnKind(get().stampKind) && !ownStamp(get().customStamps, get().stampKind)) set({ stampKind: STARTER_STAMPS[0] });
       if (isQuickTool(get().lastExtra)) set({ lastExtra: 'stamp' });
       set({ tool: putDown(get().tool) });
       if (Array.isArray(recentStamps)) {
-        const exists = (kind: unknown): kind is string => typeof kind === 'string' && (kind.startsWith('custom:') ? get().customStamps.some((c) => `custom:${c.id}` === kind) : kind in STAMP_BY_KIND);
+        const exists = (kind: unknown): kind is string => typeof kind === 'string' && (isOwnKind(kind) ? !!ownStamp(get().customStamps, kind) : kind in STAMP_BY_KIND);
         set({ recentStamps: recentStamps.filter(exists).slice(0, MAX_RECENT_STAMPS) });
       }
     },

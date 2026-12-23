@@ -24,11 +24,21 @@ export function same(a: unknown, b: unknown): boolean {
   return Object.keys({ ...a, ...b }).every((key) => same(a[key], b[key]));
 }
 
-/** The same marking. Stamps and text on a score with its own marking size come back from the screen rounded, which is no change. */
+/** What says how big a marking is, how far apart two of them may be and still be the same, and what it is when it is not there. */
+const SIZES: [key: string, slack: number, absent?: number][] = [
+  ['size', 0.01],
+  // A tempo mark's size, as a multiple of the usual one.
+  ['scale', 0.003, 1],
+];
+
+/** The same marking. Stamps, text and tempo marks on a score with its own marking size come back from the screen rounded, which is no change. */
 function alike(a: unknown, b: unknown): boolean {
   if (same(a, b)) return true;
-  if (!isFields(a) || !isFields(b) || typeof a.size !== 'number' || typeof b.size !== 'number') return false;
-  return Math.abs(a.size - b.size) < 0.01 && same({ ...a, size: 0 }, { ...b, size: 0 });
+  if (!isFields(a) || !isFields(b)) return false;
+  return SIZES.some(([key, slack, absent]) => {
+    const [p, q] = [a[key] ?? absent, b[key] ?? absent];
+    return typeof p === 'number' && typeof q === 'number' && Math.abs(p - q) < slack && same({ ...a, [key]: 0 }, { ...b, [key]: 0 });
+  });
 }
 
 /**
@@ -88,6 +98,8 @@ function mergeValues(now: unknown[], from: unknown[], to: unknown[], repeats: bo
 function merge(now: unknown, from: unknown, to: unknown, field = ''): unknown {
   if (same(from, to)) return now;
   if (same(now, from)) return to;
+  // A play order has the same page more than once, in an order that matters: it is one thing, and the last one set stands.
+  if (field === 'playOrder') return to;
   if (Array.isArray(to)) {
     const [mine, base] = [now, from].map((list) => (Array.isArray(list) ? (list as unknown[]) : []));
     if ([...mine, ...base, ...(to as unknown[])].every(isListed)) return rebase(mine as Listed[], base as Listed[], to as Listed[]);

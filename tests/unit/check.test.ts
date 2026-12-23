@@ -74,10 +74,11 @@ describe('markings from outside', () => {
 describe('scores from outside', () => {
   const plain = { id: 's', name: 'Suite', pageCount: 3, addedAt: 1.7e12, bytes: 9, lastPage: 2, bookmarks: [], links: [] };
   const crop = { top: 0.1, right: 0, bottom: 0.1, left: 0 };
-  const full = { ...plain, places: [{ id: 'p', label: 'A', page: 1, x: 1, y: 1 }], flags: [{ id: 'f', page: 1, x: 1, y: 1, at: 1.7e12, text: 'late', done: 1.8e12 }], cutPages: [3], composer: 'Bach', tags: ['Solo'], openedAt: 1.7e12, crop, pageCrops: { 2: crop }, layers: [{ id: 'mine', name: 'Mine', visible: false }], activeLayer: 'mine', scrollSpeed: 0.5, tempo: 96, beats: 3, subdivision: 2, markScale: 0.8, rev: 0 };
+  const full = { ...plain, places: [{ id: 'p', label: 'A', page: 1, x: 1, y: 1 }], flags: [{ id: 'f', page: 1, x: 1, y: 1, at: 1.7e12, text: 'late', done: 1.8e12 }], cutPages: [3], playOrder: [1, 2, 3, 2, 3], composer: 'Bach', tags: ['Solo'], openedAt: 1.7e12, crop, pageCrops: { 2: crop }, layers: [{ id: 'mine', name: 'Mine', visible: false }], activeLayer: 'mine', scrollSpeed: 0.5, tempo: 96, beats: 3, subdivision: 2, markScale: 0.8, rev: 0 };
   it.each([['the first version wrote', plain], ['this version writes', full], ['has its margins taken off', { ...plain, crop: null }]])('takes a score as %s', (_, score) => expect(checkScore(score)).toEqual(score));
   it.each([[null], [{ ...plain, id: '' }], [{ ...plain, pageCount: undefined }], [{ ...plain, pageCount: 0 }]])('refuses %o', (score) => expect(checkScore(score)).toBeNull());
   it('mends what can be mended', () => {
-    expect(checkScore({ id: 's', pageCount: 3, lastPage: 99, tempo: 'fast', layers: 'x', bookmarks: [{ page: 1 }], cutPages: [1, 'x'] })).toMatchObject({ name: 'Untitled', lastPage: 1, layers: [], bookmarks: [], links: [], cutPages: [1] });
+    expect(checkScore({ id: 's', pageCount: 3, lastPage: 99, tempo: 'fast', layers: 'x', bookmarks: [{ page: 1 }], cutPages: [1, 'x'], playOrder: [1, 2, 9, 'x', 2, 3] })).toMatchObject({ name: 'Untitled', lastPage: 1, layers: [], bookmarks: [], links: [], cutPages: [1], playOrder: [1, 2, 2, 3] });
+    expect(checkScore({ id: 's', pageCount: 3, playOrder: 'backwards' })).toMatchObject({ playOrder: [] });
   });
 });

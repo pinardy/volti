@@ -41,8 +41,9 @@ const NEEDS: Record<Item['type'], (i: Fields) => boolean> = {
   image: (i) => isLength(i.w) && isLength(i.h) && isText(i.src) && i.src.startsWith('data:image/'),
   cut: (i) => isLength(i.w) && isLength(i.h),
   carry: (i) => isLength(i.w) && isLength(i.h),
+  tempo: (i) => isLength(i.bpm),
 };
-const COLOURED = ['stroke', 'text', 'stamp'];
+const COLOURED = ['stroke', 'text', 'stamp', 'tempo'];
 /** The tools a stroke can have been made with. */
 const STROKE_TOOLS = ['pen', 'highlighter', 'whiteout'];
 /** The colour to give a stroke that came without one. */
@@ -62,6 +63,9 @@ function checkItem(data: unknown): Item | 'newer' | null {
   if (!isNumber(data.opacity) || data.opacity < 0 || data.opacity > 1) drop.push('opacity');
   // Without its pressure a stroke is still there, as a plain line.
   if (!Array.isArray(data.pressure) || !data.pressure.every(isPoint)) drop.push('pressure');
+  // A tempo mark with a bar or a size that makes no sense is still there, with the metronome's bar and at the usual size.
+  if (data.type === 'tempo' && !(Number.isInteger(data.beats) && isLength(data.beats))) drop.push('beats');
+  if (data.type === 'tempo' && !isLength(data.scale)) drop.push('scale');
   const item = without(data, drop);
   if (!isText(item.id) || !item.id) item.id = uid();
   // Export can only read colours written like this, and every version has written them so.
@@ -145,6 +149,7 @@ export function checkScore(data: unknown): Score | null {
     places: () => checkList(data.places, checkPlace(n)).good,
     flags: () => checkList(data.flags, checkFlag(n)).good,
     cutPages: () => checkList(data.cutPages, checkPage(n)).good,
+    playOrder: () => checkList(data.playOrder, checkPage(n)).good,
     layers: () => checkList(data.layers, checkLayer).good,
     crop: () => checkCrop(data.crop),
     pageCrops: () => (isFields(data.pageCrops) ? Object.fromEntries(Object.entries(data.pageCrops).filter(([page, crop]) => isPageOf(Number(page), n) && checkCrop(crop))) : {}),

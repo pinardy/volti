@@ -8,7 +8,7 @@ export interface ToastAction {
   run(): void;
 }
 
-type Panel = 'library' | 'search' | 'marks' | 'overview' | 'crop' | 'scan' | 'layers' | 'pages' | 'goto' | 'flags' | 'tips' | null;
+type Panel = 'library' | 'search' | 'marks' | 'overview' | 'crop' | 'scan' | 'layers' | 'pages' | 'goto' | 'flags' | 'tips' | 'order' | null;
 
 /** What hintStylusOnly has said: how often in this visit, and the last time. */
 let stylusHints = 0;

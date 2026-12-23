@@ -5,7 +5,9 @@ import { drawAhead, type PageSpec } from '../pageCache';
 import { pageSize } from '../pdf';
 import { usePaper } from '../paper';
 import { carriesOn, type CarriedBox } from '../carry';
-import { carriedFrom, pageBeside, pageKey, turned, useStore } from '../store';
+import { broughtForward, orderOf, pageAfter } from '../playOrder';
+import { carriedFrom, pageBeside, pageKey, useStore } from '../store';
+import { turnedIn } from '../turning';
 import { layersOf, type Crop, type Position } from '../types';
 import { warmInk } from './Ink';
 import { PageView } from './PageView';
@@ -175,26 +177,35 @@ function PagedViewer({ scoreId }: { scoreId: string }) {
   const page = Math.min(position.page, count);
   const left = spread ? page - ((page - 1) % 2) : page;
   const cut = score.cutPages;
-  const following = (p: number) => pageBeside(p, 1, count, cut);
-  const half = !spread && position.half && following(page) !== null;
+  // With a play order, the page that follows and the one played before depend on where in the order the reader is.
+  const order = useMemo(() => orderOf({ pageCount: count, playOrder: score.playOrder }), [count, score.playOrder]);
+  const following = (at: Position) => (order ? pageAfter(order, at, cut) : pageBeside(at.page, 1, count, cut));
+  const half = !spread && position.half && following({ ...position, page }) !== null;
+  const now: Position = { page, half, step: position.step };
   const shown = spread ? [left, left + 1].filter((p) => p <= count) : [page];
+  const turnTo = (dir: 1 | -1) => turnedIn(score, now, dir, spread, halfTurns, carriedFrom(scoreId));
+  /** The pages a position puts on screen, without the one that half a turn shows the top of. */
+  const onScreen = (at: Position) => (spread ? [at.page - ((at.page - 1) % 2), at.page - ((at.page - 1) % 2) + 1] : [at.page]);
   // Sizes for what is on screen plus what a turn either way would show, so those pages can be drawn ahead.
   const reach = spread ? 2 : 1;
   const needed: number[] = [];
   for (let p = Math.max(1, shown[0] - reach); p <= Math.min(count, shown[shown.length - 1] + reach); p++) needed.push(p);
-  // A turn may pass over pages that are cut.
-  for (const dir of [1, -1] as const) {
-    const to = turned({ page, half }, dir, count, spread, halfTurns, cut, carriedFrom(scoreId));
-    for (const p of to ? [to.page, spread ? to.page + 1 : following(to.page)] : []) if (p && p <= count && !needed.includes(p)) needed.push(p);
-  }
-  const beyond = half ? following(page) : null;
+  // A turn may pass over pages that are cut, and with a play order it may lead anywhere.
+  const turns = ([1, -1] as const).flatMap((dir) => turnTo(dir) ?? []);
+  for (const to of turns) for (const p of spread ? onScreen(to) : [to.page, following(to)]) if (p && p <= count && !needed.includes(p)) needed.push(p);
+  const beyond = half ? following(now) : null;
   if (beyond && !needed.includes(beyond)) needed.push(beyond);
-  // The page whose last bars may be brought forward to the top of page p: the one played before it, unless that is on screen beside it.
-  const sourceOf = (p: number) => {
+  // The page whose last bars may be brought forward to the top of page p, as a position shows it: the one played before it, unless that is on screen beside it.
+  const sourceOf = (p: number, at: Position) => {
+    if (order) {
+      const brought = broughtForward(order, at, spread, cut);
+      return brought && brought.onto === p ? brought.from : null;
+    }
     const q = pageBeside(p, -1, count, cut);
     return q === null || (spread && q >= p - ((p - 1) % 2)) ? null : q;
   };
-  const sources = [...new Set(needed.map(sourceOf).filter((q): q is number => q !== null))];
+  const sourced = order ? [now, ...turns].flatMap((at) => onScreen(at).map((p) => sourceOf(p, at))) : needed.map((p) => sourceOf(p, now));
+  const sources = [...new Set(sourced.filter((q): q is number => q !== null && q <= count))];
   for (const q of sources) if (!needed.includes(q)) needed.push(q);
   const hiddenLayers = layersOf(score).filter((l) => !l.visible).map((l) => l.id).join('|');
   // As text, so the viewer is redrawn when these boxes change and not for every other mark made on those pages.
@@ -578,14 +589,14 @@ function PagedViewer({ scoreId }: { scoreId: string }) {
   const slot = spread ? box.w / 2 : box.w;
   const dpr = window.devicePixelRatio || 1;
   const pixelScale = dpr * zoomStep;
-  const fit = (p: number) => {
+  const fit = (p: number, at: Position = now) => {
     const size = sizes[p];
     if (!size || !box.w) return null;
     const crop = cropOf(p);
     const cw = size.w * (1 - crop.left - crop.right);
     const ch = size.h * (1 - crop.top - crop.bottom);
     // Bars brought forward from the page before go above this one, at the size they have on their own page. The page gives up the room.
-    const q = sourceOf(p);
+    const q = sourceOf(p, at);
     const from = q !== null && sizes[q] ? { page: q, size: sizes[q], crop: cropOf(q), boxes: carries.get(q) ?? [] } : null;
     const ratio = from ? cw / (from.size.w * (1 - from.crop.left - from.crop.right)) : 1;
     const boxes = from?.boxes ?? [];
@@ -638,14 +649,14 @@ function PagedViewer({ scoreId }: { scoreId: string }) {
     const withStrips = (f: NonNullable<ReturnType<typeof fit>>) => f.strips.slice(0, 1).map((s) => ({ page: s.page, size: s.size, scale: s.scale }));
     if (spread) {
       const first = p - ((p - 1) % 2);
-      const fitted = [first, first + 1].flatMap((n) => (n <= count && fit(n)) || []);
+      const fitted = [first, first + 1].flatMap((n) => (n <= count && fit(n, at)) || []);
       return [...fitted.map((f, i) => ({ page: first + i, size: f.size, scale: f.scale })), ...fitted.flatMap(withStrips)];
     }
-    const current = fit(p);
+    const current = fit(p, at);
     if (!current) return [];
     const pages = [{ page: p, size: current.size, scale: current.scale }];
     // Half-page turn: the next page shows through at the width of this one.
-    const after = following(p);
+    const after = following({ ...at, page: p });
     const next = after && sizes[after];
     if (at.half && next) pages.push({ page: after, size: next, scale: current.scale * (current.size.w / next.w) });
     return [...pages, ...withStrips(current)];
@@ -657,7 +668,7 @@ function PagedViewer({ scoreId }: { scoreId: string }) {
     if (!box.w || zoomStep !== 1) return;
     const withdraw: (() => void)[] = [];
     for (const dir of [1, -1] as const) {
-      const to = turned({ page, half }, dir, count, spread, halfTurns, cut, carriedFrom(scoreId));
+      const to = turnTo(dir);
       for (const next of to ? pagesAt(to) : []) {
         const spec: PageSpec = { scoreId, page: next.page, pt: next.size, width: next.size.w * next.scale, pixelScale: dpr };
         withdraw.push(drawAhead(spec, dir === 1));
@@ -670,7 +681,7 @@ function PagedViewer({ scoreId }: { scoreId: string }) {
     }
     return () => withdraw.forEach((stop) => stop());
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scoreId, page, half, count, spread, halfTurns, box.w, box.h, sizes, score.crop, score.pageCrops, cut, carries, zoomStep, dpr]);
+  }, [scoreId, page, half, position.step, order, count, spread, halfTurns, box.w, box.h, sizes, score.crop, score.pageCrops, cut, carries, zoomStep, dpr]);
 
   return (
     <div
@@ -691,7 +702,7 @@ function PagedViewer({ scoreId }: { scoreId: string }) {
         {half
           ? (() => {
               const current = fit(page);
-              const [, next] = pagesAt({ page, half });
+              const [, next] = pagesAt(now);
               if (!current) return null;
               return (
                 <div className="leaf" style={{ width: current.width, height: current.height }}>

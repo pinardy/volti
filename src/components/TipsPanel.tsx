@@ -119,6 +119,7 @@ const TOOL_NAMES: Record<Tool, string> = {
   carry: 'Turn early',
   place: 'Bars, letters',
   whiteout: 'White-out',
+  tempo: 'Tempo mark',
 };
 
 /** Keys, each list item one way of pressing them; the parts of a combination are joined by a plus. */
@@ -190,6 +191,9 @@ export function TipsPanel() {
             <Tip picture={{ icon: 'grid' }} how="Tap the page number">
               See all pages at once
             </Tip>
+            <Tip picture={{ icon: 'goto' }} how="Tap a letter above the page slider">
+              Go to that rehearsal letter
+            </Tip>
             <Tip picture={{ icon: 'back' }} how="After going somewhere, tap Back to page…">
               Return to where you were
             </Tip>
@@ -229,6 +233,9 @@ export function TipsPanel() {
             <Tip picture={{ icon: 'highlighter' }} how="Tap the same tool again">
               Choose its size, and any colour
             </Tip>
+            <Tip picture={{ icon: 'stamp' }} how="Select a drawing, then Save as stamp">
+              Keep a sign of your own to use again
+            </Tip>
             {stylusOnly && (
               <Tip picture={{ icon: 'finger' }} how="Rest your hand on the page">
                 Only the stylus writes. Fingers turn and zoom
@@ -244,12 +251,20 @@ export function TipsPanel() {
             <Tip picture={{ icon: 'goto' }} how="Go to a bar or letter">
               Mark them once, then go there by name
             </Tip>
+            <Tip picture={{ icon: 'metronome' }} how="Tap a tempo mark on the page">
+              Starts the metronome at that tempo. Add one with the tools
+            </Tip>
             <Tip picture={{ icon: 'loupe' }} how="Magnifying glass, in the ⋯ menu">
               Drag it over a cramped passage
             </Tip>
             {!scrolling && (
               <Tip picture={{ icon: 'turn' }} how="Turn early, with the tools">
                 Shows the last bars on the next page as well
+              </Tip>
+            )}
+            {!scrolling && (
+              <Tip picture={{ icon: 'repeat' }} how="Play order, in the ⋯ menu">
+                Set up a repeat once, then only turn forward
               </Tip>
             )}
             <Tip picture={{ icon: 'cut' }} how="Cut, with the tools">

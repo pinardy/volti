@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { flushSync } from 'react-dom';
 import { failureText } from '../failure';
+import { inWords, orderOf } from '../playOrder';
 import { usePresence } from '../presence';
 import { guardScroll, startReorder } from '../reorder';
 import { useBackCloses } from '../back';
@@ -134,7 +135,7 @@ function MoreMenu({ onClose, closing, byKeyboard }: { onClose(): void; closing: 
     </button>
   );
 
-  const openPanel = (panel: 'goto' | 'flags' | 'search' | 'layers' | 'crop' | 'tips') => () => {
+  const openPanel = (panel: 'goto' | 'flags' | 'search' | 'layers' | 'crop' | 'tips' | 'order') => () => {
     setPanel(panel);
     onClose();
   };
@@ -144,6 +145,24 @@ function MoreMenu({ onClose, closing, byKeyboard }: { onClose(): void; closing: 
   /** For this score only, and it stays in the menu so the page behind shows what it does. */
   const cleanUp = (icon?: IconName) =>
     score && switchItem(!!score.cleanUp, 'Clean up a faint copy', 'Whiter paper and darker notes', () => useStore.getState().setCleanUp(score.id, !score.cleanUp), icon);
+
+  /** The order the pages are played in, for this score. It is in the menu twice, like the row above: with the score where there is room for it. */
+  const playOrder = (icon?: IconName) => {
+    const words = score && orderOf(score) ? `Pages ${inWords(orderOf(score)!)}` : '';
+    return (
+      <button className="menu-item" role="menuitem" disabled={!score} onClick={openPanel('order')}>
+        {icon && (
+          <span className="menu-icon">
+            <Icon name={icon} size={20} />
+          </span>
+        )}
+        <span className="menu-text">
+          Play order
+          <small>{!words ? 'For repeats: every turn goes forward' : words.length > 36 ? 'Set for this score' : words}</small>
+        </span>
+      </button>
+    );
+  };
 
   const loupe = useStore((s) => s.loupe);
 
@@ -240,6 +259,7 @@ function MoreMenu({ onClose, closing, byKeyboard }: { onClose(): void; closing: 
             setLocked(true);
             onClose();
           })}
+          <div className="menu-roomy">{playOrder('repeat')}</div>
           {action('layers', 'Layers and sharing', 'Show, hide or send your markings', openPanel('layers'))}
           {action('crop', 'Crop margins', null, openPanel('crop'))}
           {/* Here where the menu has two columns. On a phone this level has no room left, and it is with the other settings. */}
@@ -261,7 +281,10 @@ function MoreMenu({ onClose, closing, byKeyboard }: { onClose(): void; closing: 
             </span>
             <span className="menu-text">More settings</span>
           </button>
-          <div className="menu-tight">{cleanUp()}</div>
+          <div className="menu-tight">
+            {cleanUp()}
+            {playOrder()}
+          </div>
           {choice('layout', 'Layout', 'Layout', LAYOUTS)}
           {toggle('twoPages', 'Two pages in landscape')}
           {toggle('continueTabs', 'Carry on into the next tab', 'At the end, turn twice for the next score')}

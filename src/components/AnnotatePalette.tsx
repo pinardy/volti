@@ -1,12 +1,12 @@
 import { useBackCloses } from '../back';
 import { polylineD } from '../geometry';
 import { STAMPS, STAMP_GROUPS, stampFontCss, type StampDef } from '../stamps';
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { ownKind, ownStamp, stampPreview } from '../ownStamps';
 import { gestures } from '../gestures';
 import { ERASER_RADII, HIGHLIGHT_COLORS, HIGHLIGHT_WIDTHS, INK_COLORS, MIN_OPACITY, PEN_WIDTHS, SIZE_NAMES, STAMP_SIZES, TEXT_SIZES, WHITEOUT_WIDTHS, isFading, isSized, takesColour, useStore, type FadingTool, type SizedTool } from '../store';
 import { shapePoints } from '../geometry';
 import { DEFAULT_LAYER, MARK_SCALE_MAX, MARK_SCALE_MIN, layersOf, toolKey, type CustomStamp, type EraserMode, type PaletteDock, type ShapeKind, type Tool } from '../types';
-import { unionBounds } from '../geometry';
 import { ItemView } from './Ink';
 import { Icon, type IconName } from './Icon';
 import { Slider } from './Slider';
@@ -61,6 +61,7 @@ const TOOL_GROUPS: { id: string; name: string; tools: ToolDef[] }[] = [
       { tool: 'stamp', icon: 'stamp', label: 'Stamps' },
       { tool: 'text', icon: 'text', label: 'Text' },
       { tool: 'note', icon: 'note', label: 'Note' },
+      { tool: 'tempo', icon: 'metronome', label: 'Tempo mark', short: 'Tempo' },
       { tool: 'shape', icon: 'shape', label: 'Lines and shapes', short: 'Shapes' },
       { tool: 'whiteout', icon: 'whiteout', label: 'White-out' },
       { tool: 'select', icon: 'lasso', label: 'Select' },
@@ -127,14 +128,36 @@ const HINTS: Record<Tool, string> = {
   place: 'Tap a rehearsal letter or the first bar of a page, and type what it is. Tap the next one straight away. Then go there by name with G, or the arrow by the page number.',
   link: 'Tap where the jump starts, for example at a repeat sign or D.S.',
   whiteout: 'Paint over what is printed, then write on top. The PDF is not changed, and the eraser brings it back.',
+  tempo: 'Tap the page where a tempo starts, and set it. While reading, a tap on the mark starts the metronome at that tempo, and another stops it. Tap a mark to change it, drag it to move it.',
 };
 
-function CustomGlyph({ stamp }: { stamp: CustomStamp }) {
-  const b = unionBounds(stamp.items) ?? { x0: -10, y0: -10, x1: 10, y1: 10 };
-  const pad = 2;
+/** A stamp of your own, as small as its button. What is too pale to show there gets a dark edge. */
+function OwnGlyph({ stamp }: { stamp: CustomStamp }) {
+  const edge = `edge${useId().replace(/\W/g, '')}`;
+  const { box, perPx, faint, plain } = useMemo(() => stampPreview(stamp, 34, 29), [stamp]);
+  const w = box.x1 - box.x0;
+  const h = box.y1 - box.y0;
   return (
-    <svg viewBox={`${b.x0 - pad} ${b.y0 - pad} ${b.x1 - b.x0 + pad * 2} ${b.y1 - b.y0 + pad * 2}`} width={34} height={29} aria-hidden="true">
-      {stamp.items.map((i) => (
+    <svg viewBox={`${box.x0} ${box.y0} ${w} ${h}`} width={34} height={29} aria-hidden="true">
+      {faint.length > 0 && (
+        <>
+          <filter id={edge} filterUnits="userSpaceOnUse" x={box.x0} y={box.y0} width={w} height={h}>
+            <feMorphology in="SourceAlpha" operator="dilate" radius={perPx} result="wide" />
+            <feFlood floodColor="#3d4047" />
+            <feComposite in2="wide" operator="in" />
+            <feMerge>
+              <feMergeNode />
+              <feMergeNode in="SourceGraphic" />
+            </feMerge>
+          </filter>
+          <g className="own-edge" filter={`url(#${edge})`}>
+            {faint.map((i) => (
+              <ItemView key={i.id} item={i} />
+            ))}
+          </g>
+        </>
+      )}
+      {plain.map((i) => (
         <ItemView key={i.id} item={i} />
       ))}
     </svg>
@@ -433,34 +456,41 @@ function MoreMenu({ onClose }: { onClose(): void }) {
   );
 }
 
-/** The stamps used lately, with the full set one tap away, so the tray covers little of the page. */
+/** The stamps used lately, with the full set one tap away, so the tray covers little of the page. Stamps of your own come first in the full set. */
 function StampTray() {
   const stampKind = useStore((s) => s.stampKind);
   const recent = useStore((s) => s.recentStamps);
   const customStamps = useStore((s) => s.customStamps);
   const [all, setAll] = useState(false);
-  useBackCloses(all, () => setAll(false));
+  // Tidying up your own stamps: a tap on one removes it. (Pressing and holding a stamp shows its name, as on every button.)
+  const [editing, setEditing] = useState(false);
+  const removing = all && editing && customStamps.length > 0;
+  const close = () => {
+    setAll(false);
+    setEditing(false);
+  };
+  useBackCloses(all, close);
   const { setStampKind, deleteCustomStamp } = useStore.getState();
 
-  const button = (kind: string, close: boolean) => {
-    const custom = kind.startsWith('custom:') ? customStamps.find((c) => `custom:${c.id}` === kind) : undefined;
+  const button = (kind: string, closes: boolean) => {
+    const own = ownStamp(customStamps, kind);
     const def = STAMPS.find((s) => s.kind === kind);
-    const name = custom?.name ?? def?.name;
+    const name = own?.name ?? def?.name;
     if (!name) return null;
     return (
       <button
         key={kind}
-        className={`stamp-btn${stampKind === kind ? ' is-on' : ''}`}
+        className={`stamp-btn${own ? ' stamp-own' : ''}${stampKind === kind ? ' is-on' : ''}`}
         role="radio"
         aria-checked={stampKind === kind}
         aria-label={name}
         data-tip={name}
         onClick={() => {
           setStampKind(kind);
-          if (close) setAll(false);
+          if (closes) close();
         }}
       >
-        {custom ? <CustomGlyph stamp={custom} /> : <StampGlyph def={def!} />}
+        {own ? <OwnGlyph stamp={own} /> : <StampGlyph def={def!} />}
       </button>
     );
   };
@@ -472,17 +502,27 @@ function StampTray() {
     <div className={`tray tray-stamps${all ? ' is-open' : ''}`}>
       {all && (
         <div className="stamp-all" role="radiogroup" aria-label="All stamps">
-          {customStamps.length > 0 && (
-            <div className="stamp-group">
-              <span className="stamp-group-name">Mine</span>
-              {customStamps.map((c) => button(`custom:${c.id}`, true))}
-              {stampKind.startsWith('custom:') && (
-                <button className="chip" onClick={() => deleteCustomStamp(stampKind.slice(7))}>
-                  Delete this stamp
+          <div className="stamp-group stamp-group-own">
+            <span className="stamp-group-name">Yours</span>
+            {customStamps.map((c) =>
+              removing ? (
+                <button key={c.id} className="stamp-btn stamp-own is-removing" aria-label={`Remove ${c.name}`} data-tip={`Remove ${c.name}`} onClick={() => deleteCustomStamp(c.id)}>
+                  <OwnGlyph stamp={c} />
+                  <span className="stamp-remove" aria-hidden="true">
+                    <Icon name="close" size={12} />
+                  </span>
                 </button>
-              )}
-            </div>
-          )}
+              ) : (
+                button(ownKind(c.id), true)
+              ),
+            )}
+            {customStamps.length > 0 && (
+              <button className={`chip${removing ? ' is-on' : ''}`} aria-label={removing ? 'Done editing your stamps' : 'Edit your stamps'} aria-pressed={removing} onClick={() => setEditing(!removing)}>
+                {removing ? 'Done' : 'Edit'}
+              </button>
+            )}
+            <span className="stamp-own-note">{removing ? 'Tap a stamp to remove it.' : customStamps.length ? '' : 'None yet. Select something you drew, then tap Save as stamp.'}</span>
+          </div>
           {STAMP_GROUPS.map((group) => (
             <div className="stamp-group" key={group}>
               <span className="stamp-group-name">{group}</span>
@@ -493,7 +533,7 @@ function StampTray() {
       )}
       <div className="stamp-recent" role="radiogroup" aria-label="Recent stamps">
         {row.map((kind) => button(kind, false))}
-        <button className="chip" aria-expanded={all} onClick={() => setAll(!all)}>
+        <button className="chip" aria-expanded={all} onClick={() => (all ? close() : setAll(true))}>
           {all ? 'Fewer' : 'All'}
         </button>
       </div>
@@ -517,7 +557,7 @@ function useIdleExit(busy: boolean) {
       timer = window.setTimeout(() => {
         const s = useStore.getState();
         const typing = !!document.activeElement?.closest('input, textarea, select');
-        if (down.size || busyRef.current || s.selection || s.pendingLink || typing) arm();
+        if (down.size || busyRef.current || s.selection || s.pendingLink || s.tempoEdit || typing) arm();
         else s.endQuickInk();
       }, IDLE_MS);
     };

@@ -5,6 +5,7 @@ import { PAPER_WHITE } from '../tools';
 import type { Item, StrokeItem } from '../types';
 import { isWhiteout } from '../whiteout';
 import { ErrorBoundary } from './ErrorBoundary';
+import { TempoMark } from './TempoMark';
 
 /**
  * The outline of each stroke, worked out once. A marking is never changed in place (an edit makes
@@ -82,6 +83,7 @@ export const ItemView = memo(function ItemView({ item }: { item: Item }) {
       </text>
     );
   }
+  if (item.type === 'tempo') return <TempoMark item={item} />;
   const def = STAMP_BY_KIND[item.kind];
   if (!def) return null;
   if (def.text) {

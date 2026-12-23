@@ -1,19 +1,23 @@
-import { memo, useEffect, useId, useMemo, useState } from 'react';
+import { memo, useEffect, useId, useMemo } from 'react';
 import { carriesOn } from '../carry';
+import { orderOf, pagesAfter } from '../playOrder';
 import { unionBounds } from '../geometry';
+import { canBeStamped } from '../ownStamps';
 import { moveItem, pageKey, scaleItem, useStore } from '../store';
+import { withDraft } from '../tempo';
 import { layerOf, layersOf, scaleMarks, wholeCut, type Flag, type Item, type JumpLink, type Place } from '../types';
 import { HoverMark } from './annotation/HoverMark';
 import { DragOverlay, LiveStroke } from './annotation/LiveOverlay';
 import { CarryTurn, FlagMarks, JumpLinks, PlaceTags } from './annotation/Marks';
 import { PlaceNamer } from './annotation/PlaceNamer';
-import { SelectionActions, SelectionBox, StampNamer } from './annotation/Selection';
+import { SelectionActions, SelectionBox } from './annotation/Selection';
 import { TextEditor } from './annotation/TextEditor';
 import { onPointerCancel, onPointerDown, onPointerLeave, onPointerMove, onPointerUp } from './annotation/pointer';
 import { savePlace } from './annotation/targets';
 import { commitEditor } from './annotation/text';
 import { useAnnotationContext } from './annotation/useAnnotationContext';
 import { CoverLayer, ItemView, isHighlight, isMain } from './Ink';
+import { TempoMark } from './TempoMark';
 
 const NO_ITEMS: Item[] = [];
 const NO_LINKS: JumpLink[] = [];
@@ -59,10 +63,9 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
   // White-out cannot be told from the paper. It is outlined while the tool in hand is one that paints it, erases it or moves it.
   const coverEdged = useStore((s) => s.annotating && (s.tool === 'whiteout' || s.tool === 'eraser' || s.tool === 'select' || s.penErasing));
   const liveId = useId();
-
-  const [naming, setNaming] = useState(false);
-  const selectedIds = selection?.ids.join();
-  useEffect(() => setNaming(false), [selectedIds]);
+  // A tempo mark shows what its card has for it while it is being set, and that the metronome plays from it.
+  const tempoEdit = useStore((s) => (s.tempoEdit && s.tempoEdit.scoreId === scoreId && s.tempoEdit.page === page ? s.tempoEdit : null));
+  const tempoPlaying = useStore((s) => (s.tempoPlaying && s.tempoPlaying.scoreId === scoreId && s.tempoPlaying.page === page ? s.tempoPlaying.id : null));
 
   // Load the page's markings, and load them again after a restore, import or layer delete clears them.
   const loaded = useStore((s) => key in s.items);
@@ -80,10 +83,19 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
       transform.ids.includes(item.id) ? (transform.box ? scaleItem(item, transform.k, transform.box.x0, transform.box.y0) : moveItem(item, transform.dx, transform.dy)) : item,
     );
   }
-  const selBox = selection ? unionBounds(shown.filter((i) => selection.ids.includes(i.id))) : null;
+  if (tempoEdit) shown = withDraft(shown, tempoEdit, useStore.getState().inkColor, markScale);
+  const selected = selection ? shown.filter((i) => selection.ids.includes(i.id)) : NO_ITEMS;
+  const selBox = unionBounds(selected);
   const whole = useMemo(() => wholeCut(pt.w, pt.h), [pt.w, pt.h]);
   // Where to turn: at the first of the bars that are brought forward. Only where the next page is not on screen anyway.
-  const turnsHere = useStore((s) => s.settings.layout === 'pages' && !(s.spread && page % 2 === 1));
+  const turnsHere = useStore((s) => {
+    if (s.settings.layout !== 'pages') return false;
+    if (!(s.spread && page % 2 === 1)) return true;
+    // Unless a play order leads from this page to another than the one beside it.
+    const score = s.scores[scoreId];
+    const order = score?.playOrder ? orderOf(score) : null;
+    return !!order && pagesAfter(order, page, score.cutPages).some((next) => next !== page + 1);
+  });
   const [turnAt] = carriesOn(shown, NO_HIDDEN);
   const viewBox = `0 0 ${pt.w} ${pt.h}`;
   const flashing = flash && flash.scoreId === scoreId && flash.page === page ? flash : null;
@@ -117,7 +129,7 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
           if (ctx.placeInput.current) e.preventDefault();
         }}
       >
-        {shown.map((item) => (isMain(item) ? <ItemView key={item.id} item={item} /> : null))}
+        {shown.map((item) => (!isMain(item) ? null : item.type === 'tempo' ? <TempoMark key={item.id} item={item} live on={item.id === tempoPlaying} /> : <ItemView key={item.id} item={item} />))}
         {live?.tool === 'pen' && <LiveStroke live={live} pathRef={ctx.liveRef} />}
         {overlay && <DragOverlay overlay={overlay} />}
         {hovering && (
@@ -136,8 +148,7 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
         {flashing?.box && <rect key={flashing.at} x={flashing.x - 2} y={flashing.y - 2} width={flashing.box.w + 4} height={flashing.box.h + 4} rx={3} className="found" />}
         {flashing && !flashing.box && <circle key={flashing.at} cx={flashing.x} cy={flashing.y} r={14} className="jump-flash" />}
       </svg>
-      {selBox && !transform && annotating && <SelectionActions box={selBox} pt={pt} onName={() => setNaming(true)} />}
-      {naming && selection && selBox && <StampNamer box={selBox} pt={pt} items={items} ids={selection.ids} onClose={() => setNaming(false)} />}
+      {selBox && !transform && annotating && <SelectionActions box={selBox} pt={pt} stampable={selected.some(canBeStamped)} />}
       {placing && (
         <PlaceNamer
           key={placing.id}

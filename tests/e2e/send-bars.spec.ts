@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { pictureSize } from '../../src/passage';
+import { tempoShape } from '../../src/tempo';
 import type { Item, Score } from '../../src/types';
 import { chooseSetting, drag, expect, openScore, ready, stored, storedItems, take, test, toast, turn } from './helpers';
 
@@ -396,6 +397,31 @@ test.describe('on a tablet', () => {
     await sendButton(page).click();
     expect((await download).suggestedFilename()).toBe('score, page 1.png');
     await expect(toast(page)).toContainText('Picture saved to your downloads');
+  });
+
+  test('a tempo mark is in the picture as a note and a number, without the ring it has on screen', async ({ page }) => {
+    await shareSheet(page);
+    const bars: Rect = [30, 2, 480, 270];
+    // In the empty top of the page.
+    const mark = { id: 'tempo', type: 'tempo', x: 120, y: 18, bpm: 132, color: RED } as const;
+    await prepare(page, 2, [mark]);
+    await turn(page, 'ArrowRight', '2');
+    await box(page, bars);
+    const file = await send(page);
+    const { px } = await layout(page, bars);
+    const shape = tempoShape(mark);
+    const xs = shape.head.filter((_, i) => i % 2 === 0);
+    const { areas } = await look(page, file.url, {
+      note: px([Math.min(...xs), shape.box.y0, shape.textX - 1, shape.box.y1]),
+      number: px([shape.textX, shape.box.y0 + 2, shape.textX + shape.textWidth, shape.box.y1 - 2]),
+      // Where the ring runs on screen: its left end, and above and below the writing.
+      left: px([shape.box.x0 - 2, shape.box.y0 - 2, Math.min(...xs) - 2, shape.box.y1 + 2]),
+      over: px([shape.box.x0 - 2, shape.box.y0 - 2, shape.box.x1 + 2, shape.box.y0 + 1]),
+      under: px([shape.box.x0 - 2, shape.box.y1 - 1, shape.box.x1 + 2, shape.box.y1 + 2]),
+    });
+    expect(areas.note.red).toBeGreaterThan(100);
+    expect(areas.number.red).toBeGreaterThan(200);
+    for (const edge of [areas.left, areas.over, areas.under]) expect(edge.white).toBe(edge.total);
   });
 });
 

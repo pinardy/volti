@@ -527,6 +527,41 @@
   box-shadow: 0 0 0 3px var(--blue);
 }
 
+/* Stamps of your own. Their group has a button to tidy them up, as tall as a stamp. */
+.stamp-group .chip {
+  min-width: 46px;
+  min-height: 44px;
+  border-radius: 8px;
+}
+
+.stamp-own-note {
+  flex-basis: 100%;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.stamp-own-note:empty {
+  display: none;
+}
+
+.stamp-btn.is-removing {
+  position: relative;
+  box-shadow: 0 0 0 2px var(--red);
+}
+
+.stamp-remove {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--red);
+  color: #fff;
+}
+
 .annotate-hint {
   width: fit-content;
   max-width: min(520px, 100%);

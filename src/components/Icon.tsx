@@ -61,6 +61,7 @@ const PATHS = {
   grip: 'M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01',
   whiteout: 'M4.5 4.5h12v5h-12zM16.5 7H20v5h-8v3M10.5 15h3v6h-3z',
   contrast: 'M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17zM12 3.5v17M12 8h7.4M12 12h8.5M12 16h7.4',
+  repeat: 'M16.5 3l3.5 3.5-3.5 3.5M4 11v-.5a4 4 0 0 1 4-4h12M7.5 21L4 17.5 7.5 14M20 13v.5a4 4 0 0 1-4 4H4',
 } as const;
 
 export type IconName = keyof typeof PATHS;

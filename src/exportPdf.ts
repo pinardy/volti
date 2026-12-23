@@ -31,6 +31,7 @@ import { saveFile } from './files';
 import { TEXT_LINE, hasPressure, inkOutline } from './geometry';
 import { loadDoc } from './pdf';
 import { STAMP_BY_KIND, stampFontCss, stampStrokeWidth } from './stamps';
+import { tempoShape } from './tempo';
 import { PAPER_WHITE } from './tools';
 import { layerOf, layersOf, scaleMarks, type Item, type Score, wholeCut } from './types';
 import { bottomUp, isWhiteout } from './whiteout';
@@ -185,6 +186,15 @@ export async function buildAnnotatedPdf(score: Score, range?: PageRange): Promis
         const note = pdf.context.obj({ Type: 'Annot', Subtype: 'Text', Name: 'Note', F: 4, C: [1, 0.87, 0.35], Rect: [Math.min(ax, bx), Math.min(ay, by), Math.max(ax, bx), Math.max(ay, by)] });
         note.set(PDFName.of('Contents'), PDFHexString.fromText(item.text));
         page.node.addAnnot(pdf.context.register(note));
+      } else if (item.type === 'tempo') {
+        // As on screen, without the ring that says it can be tapped. The note is drawn as a shape: the font has none.
+        const shape = tempoShape(item);
+        for (const outline of [shape.head, shape.stem]) {
+          page.pushOperators(pushGraphicsState(), setFillingColor(color(item.color)), moveTo(outline[0], outline[1]));
+          for (let i = 2; i < outline.length; i += 2) page.pushOperators(lineTo(outline[i], outline[i + 1]));
+          page.pushOperators(closePath(), fill(), popGraphicsState());
+        }
+        await drawText(pdf, page, helvetica, shape.text, shape.textX, shape.baseline, shape.size, item.color, { fontFamily: 'Helvetica, Arial, sans-serif' }, false);
       } else {
         const def = STAMP_BY_KIND[item.kind];
         if (!def) continue;
