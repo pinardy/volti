@@ -33,9 +33,7 @@ export function GoToPanel() {
     else setMissing(query.trim());
   };
   const jump = (place: Place) => {
-    const { settings, setBarsVisible, showSpot } = useStore.getState();
-    if (settings.autoHideBars) setBarsVisible(false);
-    showSpot(score.id, { page: place.page, x: place.x, y: place.y });
+    useStore.getState().showPlace(score.id, place);
     setPanel(null);
   };
   const grid = (list: Place[], label: string) =>
