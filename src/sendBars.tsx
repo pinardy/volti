@@ -1,12 +1,13 @@
-import { isWhiteout, paintWhiteout } from './whiteout';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { StaticInk, isHighlight } from './components/Ink';
+import { cleanPart } from './cleanUp';
 import { download, isDismissed, sharesFiles } from './files';
 import type { Box } from './geometry';
 import { caption, pictureName, pictureSize, placeBy, type PictureSize } from './passage';
 import { useStore } from './store';
 import type { ImageItem, Item } from './types';
+import { isWhiteout, paintWhiteout } from './whiteout';
 
 /**
  * A few bars sent as a picture, with the markings on them, to someone who does not have the score
@@ -145,6 +146,8 @@ async function makePicture({ scoreId, page, pt, box: drawn, items, onScreen, she
 
   const canvas = document.createElement('canvas');
   const paper = await sheet(scoreId, page, box, scale);
+  // A faint copy goes out as it is read here: cleaned up.
+  cleanPart(scoreId, page, paper);
   // What is whited out is blank in the picture too: painted onto the page itself, so it lies under highlighting and all else, as on screen.
   paintWhiteout(paper, items, box, scale);
   try {

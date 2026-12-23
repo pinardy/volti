@@ -1,3 +1,4 @@
+import { readAhead } from './cleanUp';
 import { holdPage, loadDoc, onDocClosed, pageDrawn } from './pdf';
 
 /**
@@ -135,6 +136,8 @@ async function run(job: Job) {
     const task = pdfPage.render({ canvas, viewport });
     job.task = task;
     await task.promise;
+    // Here, not when the page is shown: a page drawn ahead is then ready to be cleaned up the moment it is turned to.
+    if (!job.ended) readAhead(job.scoreId, job.page, canvas);
     end(job, undefined, canvas);
   } catch (error) {
     if (canvas) free(canvas);

@@ -8,6 +8,7 @@ import { cachedThumbnail, thumbnail } from './Panels';
 /** A small picture of the page under the finger while the page slider is dragged. */
 function ScrubPreview({ scoreId, page, count }: { scoreId: string; page: number; count: number }) {
   const rev = useStore((s) => s.scores[scoreId]?.rev ?? 0);
+  const cleanUp = useStore((s) => !!s.scores[scoreId]?.cleanUp);
   const paper = usePaper();
   const [src, setSrc] = useState(() => cachedThumbnail(scoreId, page, rev) ?? '');
 
@@ -28,7 +29,7 @@ function ScrubPreview({ scoreId, page, count }: { scoreId: string; page: number;
       live = false;
       clearTimeout(timer);
     };
-  }, [scoreId, page, rev]);
+  }, [scoreId, page, rev, cleanUp]);
 
   // Follow the slider thumb, kept inside the bar at both ends.
   const fraction = count > 1 ? (page - 1) / (count - 1) : 0;

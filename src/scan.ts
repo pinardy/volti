@@ -26,9 +26,11 @@ function grayOf(canvas: HTMLCanvasElement, w: number, h: number) {
   return gray;
 }
 
-function otsu(gray: Uint8Array) {
-  const hist = new Float64Array(256);
-  for (const g of gray) hist[g]++;
+/**
+ * Otsu's threshold for a histogram of 256 grey levels: the level that best splits its `total` pixels into
+ * a dark lot and a light lot. Levels up to and including it are the dark ones.
+ */
+export function otsuOf(hist: ArrayLike<number>, total: number) {
   let sum = 0;
   for (let i = 0; i < 256; i++) sum += i * hist[i];
   let sumB = 0;
@@ -38,7 +40,7 @@ function otsu(gray: Uint8Array) {
   for (let t = 0; t < 256; t++) {
     wB += hist[t];
     if (!wB) continue;
-    const wF = gray.length - wB;
+    const wF = total - wB;
     if (!wF) break;
     sumB += t * hist[t];
     const between = wB * wF * (sumB / wB - (sum - sumB) / wF) ** 2;
@@ -48,6 +50,12 @@ function otsu(gray: Uint8Array) {
     }
   }
   return threshold;
+}
+
+function otsu(gray: Uint8Array) {
+  const hist = new Float64Array(256);
+  for (const g of gray) hist[g]++;
+  return otsuOf(hist, gray.length);
 }
 
 /**

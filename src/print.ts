@@ -1,3 +1,4 @@
+import { cleanCanvas } from './cleanUp';
 import { buildAnnotatedPdf, type PageRange } from './exportPdf';
 import { openPdf } from './pdf';
 import type { Score } from './types';
@@ -37,6 +38,8 @@ export async function printScore(score: Score, range?: PageRange): Promise<void>
       canvas.width = Math.round(viewport.width);
       canvas.height = Math.round(viewport.height);
       await page.render({ canvas, viewport, intent: 'print' }).promise;
+      // A faint copy is printed as it is read: cleaned up. The exported PDF keeps the pages as they are.
+      if (score.cleanUp) cleanCanvas(canvas);
       const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
       canvas.width = canvas.height = 0;
       page.cleanup();
