@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
+import { cleanUpOf } from '../cleanUp';
 import { usePaper } from '../paper';
 import { pageSize, renderPageToCanvas } from '../pdf';
 import { pageKey, useStore } from '../store';
@@ -68,13 +69,21 @@ function Glass({ scoreId }: { scoreId: string }) {
   // The page drawn at the glass's own size, so the notes in it are sharp.
   const page = under?.page;
   const pixels = under ? Math.round(Math.min(under.width * ZOOM * (window.devicePixelRatio || 1), Math.sqrt((MAX_PIXELS * under.width) / under.height))) : 0;
+  // A faint copy is as clean in the glass as on the page under it. Pasted copies of bars follow through `--clean-up`.
+  const cleanUp = useStore((s) => !!s.scores[scoreId]?.cleanUp);
+  const [filter, setFilter] = useState('');
   useEffect(() => {
     if (!page || !pixels) return;
     let wanted = true;
     // Once a pinch has come to rest, not at every step of it.
     const timer = window.setTimeout(() => {
       renderPageToCanvas(scoreId, page, pixels).then(
-        (canvas) => wanted && holder.current?.replaceChildren(canvas),
+        (canvas) => {
+          if (!wanted) return;
+          canvas.style.filter = cleanUpOf(scoreId, page, canvas);
+          setFilter(canvas.style.filter);
+          holder.current?.replaceChildren(canvas);
+        },
         () => {},
       );
     }, 120);
@@ -83,6 +92,13 @@ function Glass({ scoreId }: { scoreId: string }) {
       window.clearTimeout(timer);
     };
   }, [scoreId, page, pixels]);
+  // Switched on or off while the glass is out.
+  useEffect(() => {
+    const canvas = holder.current?.querySelector('canvas');
+    if (!canvas || !page) return;
+    canvas.style.filter = cleanUpOf(scoreId, page, canvas);
+    setFilter(canvas.style.filter);
+  }, [cleanUp, scoreId, page]);
   // Another page's music must not stay in the glass while this one is drawn.
   useEffect(() => () => holder.current?.replaceChildren(), [scoreId, page]);
 
@@ -117,7 +133,7 @@ function Glass({ scoreId }: { scoreId: string }) {
     <div className={`loupe paper-${paper}`} role="group" aria-label="Magnifying glass" style={{ left: at.x - GLASS / 2, top: at.y - GLASS / 2, width: GLASS }} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
       <div className="loupe-glass" style={{ height: GLASS, borderWidth: RIM }}>
         {under && (
-          <div className="crop-frame" style={{ width: under.width * ZOOM, height: under.height * ZOOM, left: GLASS / 2 - RIM - (at.x - under.left) * ZOOM, top: GLASS / 2 - RIM - (at.y - under.top) * ZOOM }}>
+          <div className="crop-frame" style={{ width: under.width * ZOOM, height: under.height * ZOOM, left: GLASS / 2 - RIM - (at.x - under.left) * ZOOM, top: GLASS / 2 - RIM - (at.y - under.top) * ZOOM, '--clean-up': filter || undefined } as CSSProperties}>
             <div className="sheet-canvas" ref={holder} />
             {pt && <StaticInk items={page && score?.cutPages?.includes(page) ? [...shown, wholeCut(pt.w, pt.h)] : shown} w={pt.w} h={pt.h} />}
           </div>

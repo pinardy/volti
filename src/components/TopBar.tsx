@@ -92,8 +92,13 @@ function MoreMenu({ onClose, closing, byKeyboard }: { onClose(): void; closing: 
   const updateReady = useUpdate((s) => s.ready);
   const { setPanel, setLocked, setFaceTurns } = useStore.getState();
 
-  const switchItem = (on: boolean, label: string, hint: string | null, onClick: () => void) => (
+  const switchItem = (on: boolean, label: string, hint: string | null, onClick: () => void, icon?: IconName) => (
     <button className="menu-item" role="menuitemcheckbox" aria-checked={on} onClick={onClick}>
+      {icon && (
+        <span className="menu-icon">
+          <Icon name={icon} size={20} />
+        </span>
+      )}
       <span className="menu-text">
         {label}
         {hint && <small>{hint}</small>}
@@ -135,6 +140,10 @@ function MoreMenu({ onClose, closing, byKeyboard }: { onClose(): void; closing: 
   };
 
   const fullscreen = !!document.fullscreenElement;
+
+  /** For this score only, and it stays in the menu so the page behind shows what it does. */
+  const cleanUp = (icon?: IconName) =>
+    score && switchItem(!!score.cleanUp, 'Clean up a faint copy', 'Whiter paper and darker notes', () => useStore.getState().setCleanUp(score.id, !score.cleanUp), icon);
 
   const loupe = useStore((s) => s.loupe);
 
@@ -233,6 +242,8 @@ function MoreMenu({ onClose, closing, byKeyboard }: { onClose(): void; closing: 
           })}
           {action('layers', 'Layers and sharing', 'Show, hide or send your markings', openPanel('layers'))}
           {action('crop', 'Crop margins', null, openPanel('crop'))}
+          {/* Here where the menu has two columns. On a phone this level has no room left, and it is with the other settings. */}
+          <div className="menu-roomy">{cleanUp('contrast')}</div>
           {action('download', working === 'export' ? 'Exporting…' : 'Export annotated PDF', null, () => choosePages('export'))}
           {pageChoice('export')}
           {action('print', working === 'print' ? 'Preparing to print…' : 'Print', null, () => choosePages('print'))}
@@ -250,6 +261,7 @@ function MoreMenu({ onClose, closing, byKeyboard }: { onClose(): void; closing: 
             </span>
             <span className="menu-text">More settings</span>
           </button>
+          <div className="menu-tight">{cleanUp()}</div>
           {choice('layout', 'Layout', 'Layout', LAYOUTS)}
           {toggle('twoPages', 'Two pages in landscape')}
           {toggle('continueTabs', 'Carry on into the next tab', 'At the end, turn twice for the next score')}

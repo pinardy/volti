@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { cleanCanvas, isCleanedUp } from '../cleanUp';
 import { detectCrop } from '../crop';
 import { pageSize, renderPageToCanvas } from '../pdf';
 import { usePresence } from '../presence';
@@ -13,8 +14,10 @@ import { Slider } from './Slider';
 import { StaticInk } from './Ink';
 
 const thumbs = new Map<string, string>();
+/** A score shown cleaned up has its small pictures cleaned too, and kept apart from the ones made before. */
+const thumbKey = (scoreId: string, page: number, rev: number, clean = isCleanedUp(scoreId)) => `${scoreId}:${rev}:${page}${clean ? ':clean' : ''}`;
 
-export const cachedThumbnail = (scoreId: string, page: number, rev = 0) => thumbs.get(`${scoreId}:${rev}:${page}`);
+export const cachedThumbnail = (scoreId: string, page: number, rev = 0) => thumbs.get(thumbKey(scoreId, page, rev));
 
 /** Thumbnails being drawn, so a page asked for twice is drawn once. */
 const drawing = new Map<string, Promise<string>>();
@@ -23,7 +26,8 @@ let busy = 0;
 const waiting: (() => void)[] = [];
 
 export function thumbnail(scoreId: string, page: number, rev = 0): Promise<string> {
-  const key = `${scoreId}:${rev}:${page}`;
+  const clean = isCleanedUp(scoreId);
+  const key = thumbKey(scoreId, page, rev, clean);
   const cached = thumbs.get(key);
   if (cached) return Promise.resolve(cached);
   let job = drawing.get(key);
@@ -33,6 +37,7 @@ export function thumbnail(scoreId: string, page: number, rev = 0): Promise<strin
       else busy++;
       try {
         const canvas = await renderPageToCanvas(scoreId, page, 260);
+        if (clean) cleanCanvas(canvas);
         const url = canvas.toDataURL('image/jpeg', 0.82);
         canvas.width = canvas.height = 0;
         thumbs.set(key, url);
@@ -70,7 +75,8 @@ interface ThumbProps {
 export function Thumb({ scoreId, page, current, title, note, label, rotate = 0, dim, onPick, onDragStart }: ThumbProps) {
   const ref = useRef<HTMLButtonElement>(null);
   const rev = useStore((s) => s.scores[scoreId]?.rev ?? 0);
-  const [src, setSrc] = useState(() => thumbs.get(`${scoreId}:${rev}:${page}`) ?? '');
+  const cleanUp = useStore((s) => !!s.scores[scoreId]?.cleanUp);
+  const [src, setSrc] = useState(() => cachedThumbnail(scoreId, page, rev) ?? '');
   const [pt, setPt] = useState<{ w: number; h: number } | null>(null);
   const all = useStore((s) => s.items[pageKey(scoreId, page)]) ?? NO_ITEMS;
   const loaded = useStore((s) => pageKey(scoreId, page) in s.items);
@@ -101,7 +107,7 @@ export function Thumb({ scoreId, page, current, title, note, label, rotate = 0, 
     );
     observer.observe(el);
     return () => observer.disconnect();
-  }, [scoreId, page, rev]);
+  }, [scoreId, page, rev, cleanUp]);
 
   // A page turned on its side is drawn turned, shrunk to fit the same slot.
   const sideways = rotate % 180 !== 0 && pt;
@@ -375,6 +381,7 @@ export function CropPanel() {
     setScope(score.pageCrops?.[page] ? 'page' : 'all');
     let cancelled = false;
     void renderPageToCanvas(score.id, page, 420).then((canvas) => {
+      if (!cancelled && score.cleanUp) cleanCanvas(canvas);
       if (!cancelled) setSrc(canvas.toDataURL('image/jpeg', 0.85));
       canvas.width = canvas.height = 0;
     });

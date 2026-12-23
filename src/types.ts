@@ -194,6 +194,8 @@ export interface Score {
   crop?: Crop | null;
   /** Margins for single pages, overriding `crop`. */
   pageCrops?: Record<number, Crop>;
+  /** A faint copy: its pages are shown with whiter paper and darker notes. The PDF itself stays as it is. */
+  cleanUp?: boolean;
   layers?: Layer[];
   /** Layer that new markings go on. */
   activeLayer?: string;

@@ -43,6 +43,8 @@ export interface ReadingSlice {
   /** Carry on into the neighbouring tab (at the end or start of a score). The first turn there only says what comes next, the second goes. */
   continueTab(dir: 1 | -1, held?: boolean): void;
   setSpread(spread: boolean): void;
+  /** Show a score's pages cleaned up (whiter paper, darker notes), or as they are. */
+  setCleanUp(scoreId: string, on: boolean): void;
   /** Go to a page and point out a spot on it. */
   showSpot(scoreId: string, spot: PagePoint & { box?: { w: number; h: number } }): void;
 }
@@ -139,6 +141,10 @@ export const readingSlice: Slice<ReadingSlice> = (set, get, { saveScore }) => ({
 
   setSpread(spread) {
     if (get().spread !== spread) set({ spread });
+  },
+
+  setCleanUp(scoreId, on) {
+    if (!!get().scores[scoreId]?.cleanUp !== on) saveScore(scoreId, { cleanUp: on });
   },
 
   showSpot(scoreId, spot) {
