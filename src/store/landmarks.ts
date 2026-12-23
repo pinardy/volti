@@ -22,6 +22,8 @@ export interface LandmarksSlice {
   /** Add the places whose names the score does not have yet. */
   addPlaces(scoreId: string, places: Place[]): void;
   goToPlace(query: string): Promise<boolean>;
+  /** Go to a bar or letter that is marked, and point it out on its page. */
+  showPlace(scoreId: string, place: PagePoint): void;
   /** Cut a whole page, so turning skips it, or play it again. `quiet`: from a button that shows it and undoes it itself. */
   setPageCut(scoreId: string, page: number, cut: boolean, quiet?: boolean): void;
   /** Flag a spot to practise later. */
@@ -121,6 +123,12 @@ export const landmarksSlice: Slice<LandmarksSlice> = (set, get, { saveScore }) =
     else get().goTo(found.page);
     if (found.hint) get().showToast(found.hint);
     return true;
+  },
+
+  showPlace(scoreId, { page, x, y }) {
+    // The place may be near the top or the bottom of the page, where the bars would cover it.
+    if (get().settings.autoHideBars) set({ barsVisible: false });
+    get().showSpot(scoreId, { page, x, y });
   },
 
   setPageCut(scoreId, page, cut, quiet) {

@@ -1,0 +1,144 @@
+/* ---- The page slider as a map of the piece ----
+   The track is drawn here, under the slider, with what is marked along it: the pages that are cut, bookmarks,
+   flags to practise and rehearsal letters. The slider's own track is left clear, so that its thumb covers
+   whatever it stands on. Where things are along the track is worked out as it is for the thumb (see pieceMap.ts).
+   None of this changes how high the bar is. */
+.page-scrub .page-slider {
+  position: relative;
+  z-index: 1;
+  /* A drag is followed finger by finger (see BottomBar.tsx), so the browser is not to take it for anything else. */
+  touch-action: none;
+}
+
+.page-scrub .page-slider::-webkit-slider-runnable-track {
+  background: none;
+}
+
+.page-scrub .page-slider::-moz-range-track,
+.page-scrub .page-slider::-moz-range-progress {
+  background: none;
+}
+
+.slider-map,
+.map-letters {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* The letters lie over the slider, to be tapped. */
+.map-letters {
+  z-index: 2;
+}
+
+.page-slider:disabled ~ .slider-map {
+  opacity: 0.45;
+}
+
+.map-track {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  left: 0;
+  height: 6px;
+  margin-top: -3px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: linear-gradient(to right, var(--blue) var(--fill, 0%), var(--bar-3) var(--fill, 0%));
+}
+
+/* Pages that are cut whole: their stretch of the track fades into the bar. */
+.map-cut {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: var(--bar);
+  opacity: 0.6;
+}
+
+/* A bookmark is a notch across the track. */
+.map-bookmark {
+  position: absolute;
+  top: 50%;
+  width: 2px;
+  height: 14px;
+  margin: -7px 0 0 -1px;
+  border-radius: 1px;
+  background: var(--text);
+  opacity: 0.72;
+}
+
+/* A page with something to practise: a tick under the track, in the colour of the flag on the page. */
+.map-flag {
+  position: absolute;
+  top: 30px;
+  width: 3px;
+  height: 7px;
+  margin-left: -1.5px;
+  border-radius: 1.5px;
+  background: #e0443a;
+}
+
+/* Rehearsal letters stand over the track. */
+.map-letter {
+  position: absolute;
+  top: -2px;
+  min-width: 24px;
+  max-width: 64px;
+  height: 19px;
+  /* The name is at the top, clear of the thumb. The room under it is to tap. */
+  padding: 0 3px 7px;
+  overflow: hidden;
+  color: var(--muted);
+  font: 650 11px/12px var(--ui);
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.map-letter:active {
+  color: var(--text);
+}
+
+/* A letter that has no room for its name: a dot between the names and the track. */
+.map-dot {
+  position: absolute;
+  top: 13px;
+  width: 2px;
+  height: 2px;
+  margin-left: -1px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+/* Every letter's name once, out of sight, to measure how wide the device's font makes it. */
+.map-ruler {
+  position: absolute;
+  top: 0;
+  left: 0;
+  visibility: hidden;
+  white-space: nowrap;
+}
+
+.map-ruler .map-letter {
+  position: static;
+  display: inline-block;
+}
+
+/* What is marked on the page under the finger, in words, under the page's number. */
+.scrub-preview .scrub-words {
+  order: 1;
+  max-width: 100%;
+  margin-top: -3px;
+  color: var(--muted);
+  font: 12.5px/1.3 var(--ui);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+/* While the bars fade out they take no taps, and neither do the letters. */
+.bars-off .map-letter {
+  pointer-events: none;
+}
