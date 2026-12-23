@@ -28,6 +28,10 @@ The name comes from *volti subito* (V.S.), the marking that tells you to turn th
 - 🎯 **Go to a bar or letter**: mark the rehearsal letters or the first bar of each page once, then “from C” or “bar 112” is a tap or two away (G on a keyboard). Bars in between are worked out.
 - ↩ **Back to where you were**: after going to a bar, a bookmark, a search result or any other page, one button returns to the page you left.
 - ⏩ **From one piece into the next**: at the end of a score, the first turn says which open score comes next and the second goes there, so a stray tap does not change piece.
+- 🧽 **White-out**: paint over what is printed, such as an old fingering or a cue, and write on top. The PDF is not changed, and the eraser brings the print back.
+- 🌫️ **Clean up a faint copy**: a switch for each score that shows a grey photocopy with whiter paper and darker notes.
+- 🔁 **Replace the PDF** of a score with a corrected part or a cleaner copy. Markings, bookmarks, flags and setlists stay.
+- 📤 **Send bars as a picture**: box some bars with Copy bars and send them, markings included, to any chat or mail.
 - ⏭️ **Cuts**: drag a box over what is not played to grey it out. Turning pages skips a page that is cut whole.
 - ↪️ **Turn early**: for a page turn that comes while both hands are busy, box the last bars of the page from an earlier rest onward. They also show at the top of the next page, so you turn at the rest and read on.
 - 🚩 **Flag it for later**: press and hold a finger where something went wrong. The list of flags, across all your scores, is there to tick off when you practise.
