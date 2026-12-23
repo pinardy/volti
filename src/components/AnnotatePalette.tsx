@@ -61,6 +61,7 @@ const TOOL_GROUPS: { id: string; name: string; tools: ToolDef[] }[] = [
       { tool: 'stamp', icon: 'stamp', label: 'Stamps' },
       { tool: 'text', icon: 'text', label: 'Text' },
       { tool: 'note', icon: 'note', label: 'Note' },
+      { tool: 'tempo', icon: 'metronome', label: 'Tempo mark', short: 'Tempo' },
       { tool: 'shape', icon: 'shape', label: 'Lines and shapes', short: 'Shapes' },
       { tool: 'whiteout', icon: 'whiteout', label: 'White-out' },
       { tool: 'select', icon: 'lasso', label: 'Select' },
@@ -127,6 +128,7 @@ const HINTS: Record<Tool, string> = {
   place: 'Tap a rehearsal letter or the first bar of a page, and type what it is. Tap the next one straight away. Then go there by name with G, or the arrow by the page number.',
   link: 'Tap where the jump starts, for example at a repeat sign or D.S.',
   whiteout: 'Paint over what is printed, then write on top. The PDF is not changed, and the eraser brings it back.',
+  tempo: 'Tap the page where a tempo starts, and set it. While reading, a tap on the mark starts the metronome at that tempo, and another stops it. Tap a mark to change it, drag it to move it.',
 };
 
 function CustomGlyph({ stamp }: { stamp: CustomStamp }) {
@@ -517,7 +519,7 @@ function useIdleExit(busy: boolean) {
       timer = window.setTimeout(() => {
         const s = useStore.getState();
         const typing = !!document.activeElement?.closest('input, textarea, select');
-        if (down.size || busyRef.current || s.selection || s.pendingLink || typing) arm();
+        if (down.size || busyRef.current || s.selection || s.pendingLink || s.tempoEdit || typing) arm();
         else s.endQuickInk();
       }, IDLE_MS);
     };

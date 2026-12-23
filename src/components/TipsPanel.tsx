@@ -119,6 +119,7 @@ const TOOL_NAMES: Record<Tool, string> = {
   carry: 'Turn early',
   place: 'Bars, letters',
   whiteout: 'White-out',
+  tempo: 'Tempo mark',
 };
 
 /** Keys, each list item one way of pressing them; the parts of a combination are joined by a plus. */

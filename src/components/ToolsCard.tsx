@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useStore } from '../store';
+import { BAR_BEATS, TEMPO_MAX, TEMPO_MIN, TEMPO_START, tapTempo } from '../tempo';
 import { Icon } from './Icon';
 import { Slider } from './Slider';
 
@@ -31,34 +32,77 @@ function BeatDots({ beats, hit }: { beats: number; hit: Hit | null }) {
 function Metronome({ onRunning }: { onRunning(on: boolean): void }) {
   // Each score keeps its own tempo, beats and subdivision. A score that has none yet carries on with what was last set.
   const scoreId = useStore((s) => s.activeId);
-  const [bpm, setBpmState] = useState(() => useStore.getState().scores[scoreId ?? '']?.tempo ?? 80);
+  const [bpm, setBpmState] = useState(() => useStore.getState().scores[scoreId ?? '']?.tempo ?? TEMPO_START);
   const [beats, setBeatsState] = useState(() => useStore.getState().scores[scoreId ?? '']?.beats ?? 4);
   const [parts, setPartsState] = useState(() => useStore.getState().scores[scoreId ?? '']?.subdivision ?? 1);
   // Counting in and playing silently are habits of the player, not of the piece, so they are kept app-wide.
   const countIn = useStore((s) => s.settings.countIn);
   const silent = useStore((s) => s.settings.silentBeat);
-  const [running, setRunning] = useState(false);
+  /*
+   * A tempo mark on the page that was tapped (see tempo.ts). While the metronome plays from one, it sounds and shows
+   * the mark's tempo, and the mark's bar if it has one. The score's own tempo and bar are kept as they are.
+   */
+  const mark = useStore((s) => s.tempoPlaying);
+  const markKey = mark ? `${mark.scoreId}:${mark.page}:${mark.id}` : '';
+  const { playTempo } = useStore.getState();
+  // A tap on a mark is what brought the metronome up, when it starts out with one.
+  const [running, setRunning] = useState(!!mark && !!AudioCtx);
+  /** Counts the starts from a mark: each one begins afresh, with its own count-in. */
+  const [markStarts, setMarkStarts] = useState(0);
+  const lastMark = useRef(markKey);
+  /** The mark was let go of by a change made by hand in the card, not stopped. */
+  const takenOver = useRef(false);
+  useEffect(() => {
+    // Where there is no sound to make, a mark cannot play.
+    if (markKey && !AudioCtx) return playTempo(null);
+    if (markKey === lastMark.current) return;
+    lastMark.current = markKey;
+    if (markKey) {
+      setRunning(true);
+      setMarkStarts((n) => n + 1);
+    } else if (takenOver.current) takenOver.current = false;
+    else setRunning(false);
+  }, [markKey]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const score = useStore.getState().scores[scoreId ?? ''];
     if (score?.tempo) setBpmState(score.tempo);
     if (score?.beats) setBeatsState(score.beats);
     if (score?.subdivision) setPartsState(score.subdivision);
-  }, [scoreId]);
+    // A mark belongs to its score: in another one its tempo means nothing.
+    const playing = useStore.getState().tempoPlaying;
+    if (playing && playing.scoreId !== scoreId) playTempo(null);
+  }, [scoreId]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => onRunning(running), [running]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Only a change made by hand is saved to the score, a moment after the last one, so dragging the slider writes once.
   const saveTimer = useRef(0);
+  const own = useRef({ bpm, beats, parts });
+  own.current = { bpm, beats, parts };
   const remember = (patch: { tempo?: number; beats?: number; subdivision?: number }) => {
     window.clearTimeout(saveTimer.current);
     const id = useStore.getState().activeId;
-    if (id) saveTimer.current = window.setTimeout(() => useStore.getState().updateScore(id, { tempo: live.current.bpm, beats: live.current.beats, subdivision: live.current.parts, ...patch }), 400);
+    if (id) saveTimer.current = window.setTimeout(() => useStore.getState().updateScore(id, { tempo: own.current.bpm, beats: own.current.beats, subdivision: own.current.parts, ...patch }), 400);
+  };
+  /**
+   * A change of tempo or bar made by hand while a mark plays takes over from the mark: what sounds becomes the
+   * metronome's own, and so the score's, and the change is made to that. The mark on the page is as it was.
+   */
+  const takeOver = () => {
+    const playing = useStore.getState().tempoPlaying;
+    if (!playing) return;
+    setBpmState(playing.bpm);
+    if (playing.beats) setBeatsState(playing.beats);
+    takenOver.current = true;
+    playTempo(null);
   };
   const setBpm = (next: number | ((bpm: number) => number)) => {
     const value = typeof next === 'function' ? next(live.current.bpm) : next;
+    takeOver();
     setBpmState(value);
     remember({ tempo: value });
   };
   const setBeats = (value: number) => {
+    takeOver();
     setBeatsState(value);
     remember({ beats: value });
   };
@@ -67,8 +111,10 @@ function Metronome({ onRunning }: { onRunning(on: boolean): void }) {
     remember({ subdivision: value });
   };
   const [hit, setHit] = useState<Hit | null>(null);
-  const live = useRef({ bpm, beats, parts, countIn, silent });
-  live.current = { bpm, beats, parts, countIn, silent };
+  // What sounds: the mark's tempo and bar while it plays, the metronome's own otherwise.
+  const sounding = { bpm: mark?.bpm ?? bpm, beats: mark?.beats ?? beats };
+  const live = useRef({ ...sounding, parts, countIn, silent });
+  live.current = { ...sounding, parts, countIn, silent };
   const taps = useRef<number[]>([]);
   const output = useRef<{ ctx: AudioContext; gain: GainNode } | null>(null);
 
@@ -148,7 +194,7 @@ function Metronome({ onRunning }: { onRunning(on: boolean): void }) {
       useStore.getState().setToolsBeat(null);
       void ctx.close();
     };
-  }, [running]);
+  }, [running, markStarts]);
 
   useEffect(() => {
     const out = output.current;
@@ -156,37 +202,33 @@ function Metronome({ onRunning }: { onRunning(on: boolean): void }) {
   }, [silent]);
 
   const tap = () => {
-    const now = performance.now();
-    const recent = [...taps.current.filter((t) => now - t < 2500), now].slice(-5);
-    taps.current = recent;
-    if (recent.length >= 2) {
-      const interval = (recent[recent.length - 1] - recent[0]) / (recent.length - 1);
-      setBpm(Math.max(30, Math.min(240, Math.round(60000 / interval))));
-    }
+    const tapped = tapTempo(taps.current, performance.now());
+    taps.current = tapped.taps;
+    if (tapped.bpm) setBpm(tapped.bpm);
   };
 
   const { updateSettings } = useStore.getState();
   return (
     <div className="tool">
-      <BeatDots beats={beats} hit={hit} />
+      <BeatDots beats={sounding.beats} hit={hit} />
       <div className="tempo">
-        <button className="icon-btn" aria-label="Slower" onClick={() => setBpm((b) => Math.max(30, b - 1))}>
+        <button className="icon-btn" aria-label="Slower" onClick={() => setBpm((b) => Math.max(TEMPO_MIN, b - 1))}>
           <Icon name="left" size={20} />
         </button>
         <output className="tempo-value" aria-live="off">
-          {bpm}
+          {sounding.bpm}
           <small>{hit?.countIn ? `count-in, ${hit.beat + 1} of ${hit.beats}` : 'beats per minute'}</small>
         </output>
-        <button className="icon-btn" aria-label="Faster" onClick={() => setBpm((b) => Math.min(240, b + 1))}>
+        <button className="icon-btn" aria-label="Faster" onClick={() => setBpm((b) => Math.min(TEMPO_MAX, b + 1))}>
           <Icon name="right" size={20} />
         </button>
       </div>
-      <Slider min={30} max={240} value={bpm} aria-label="Tempo" onChange={(e) => setBpm(Number(e.currentTarget.value))} />
+      <Slider min={TEMPO_MIN} max={TEMPO_MAX} value={sounding.bpm} aria-label="Tempo" onChange={(e) => setBpm(Number(e.currentTarget.value))} />
       <div className="tool-row">
         <label>
           Beats in a bar
-          <select value={beats} onChange={(e) => setBeats(Number(e.currentTarget.value))}>
-            {[1, 2, 3, 4, 5, 6, 7, 9, 12].map((n) => (
+          <select value={sounding.beats} onChange={(e) => setBeats(Number(e.currentTarget.value))}>
+            {BAR_BEATS.map((n) => (
               <option key={n}>{n}</option>
             ))}
           </select>
@@ -214,7 +256,15 @@ function Metronome({ onRunning }: { onRunning(on: boolean): void }) {
         <button className={`btn${silent ? ' is-on' : ''}`} aria-pressed={silent} onClick={() => updateSettings({ silentBeat: !silent })}>
           Silent
         </button>
-        <button className="btn btn-primary tool-start" onClick={() => setRunning(!running)} disabled={!AudioCtx}>
+        <button
+          className="btn btn-primary tool-start"
+          disabled={!AudioCtx}
+          onClick={() => {
+            setRunning(!running);
+            // Stopped by hand, the mark it played from is no longer on.
+            playTempo(null);
+          }}
+        >
           <Icon name={running ? 'stop' : 'play'} size={18} />
           {running ? 'Stop' : 'Start'}
         </button>

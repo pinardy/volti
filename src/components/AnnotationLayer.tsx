@@ -2,6 +2,7 @@ import { memo, useEffect, useId, useMemo, useState } from 'react';
 import { carriesOn } from '../carry';
 import { unionBounds } from '../geometry';
 import { moveItem, pageKey, scaleItem, useStore } from '../store';
+import { withDraft } from '../tempo';
 import { layerOf, layersOf, scaleMarks, wholeCut, type Flag, type Item, type JumpLink, type Place } from '../types';
 import { HoverMark } from './annotation/HoverMark';
 import { DragOverlay, LiveStroke } from './annotation/LiveOverlay';
@@ -14,6 +15,7 @@ import { savePlace } from './annotation/targets';
 import { commitEditor } from './annotation/text';
 import { useAnnotationContext } from './annotation/useAnnotationContext';
 import { CoverLayer, ItemView, isHighlight, isMain } from './Ink';
+import { TempoMark } from './TempoMark';
 
 const NO_ITEMS: Item[] = [];
 const NO_LINKS: JumpLink[] = [];
@@ -59,6 +61,9 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
   // White-out cannot be told from the paper. It is outlined while the tool in hand is one that paints it, erases it or moves it.
   const coverEdged = useStore((s) => s.annotating && (s.tool === 'whiteout' || s.tool === 'eraser' || s.tool === 'select' || s.penErasing));
   const liveId = useId();
+  // A tempo mark shows what its card has for it while it is being set, and that the metronome plays from it.
+  const tempoEdit = useStore((s) => (s.tempoEdit && s.tempoEdit.scoreId === scoreId && s.tempoEdit.page === page ? s.tempoEdit : null));
+  const tempoPlaying = useStore((s) => (s.tempoPlaying && s.tempoPlaying.scoreId === scoreId && s.tempoPlaying.page === page ? s.tempoPlaying.id : null));
 
   const [naming, setNaming] = useState(false);
   const selectedIds = selection?.ids.join();
@@ -80,6 +85,7 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
       transform.ids.includes(item.id) ? (transform.box ? scaleItem(item, transform.k, transform.box.x0, transform.box.y0) : moveItem(item, transform.dx, transform.dy)) : item,
     );
   }
+  if (tempoEdit) shown = withDraft(shown, tempoEdit, useStore.getState().inkColor, markScale);
   const selBox = selection ? unionBounds(shown.filter((i) => selection.ids.includes(i.id))) : null;
   const whole = useMemo(() => wholeCut(pt.w, pt.h), [pt.w, pt.h]);
   // Where to turn: at the first of the bars that are brought forward. Only where the next page is not on screen anyway.
@@ -117,7 +123,7 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
           if (ctx.placeInput.current) e.preventDefault();
         }}
       >
-        {shown.map((item) => (isMain(item) ? <ItemView key={item.id} item={item} /> : null))}
+        {shown.map((item) => (!isMain(item) ? null : item.type === 'tempo' ? <TempoMark key={item.id} item={item} live on={item.id === tempoPlaying} /> : <ItemView key={item.id} item={item} />))}
         {live?.tool === 'pen' && <LiveStroke live={live} pathRef={ctx.liveRef} />}
         {overlay && <DragOverlay overlay={overlay} />}
         {hovering && (

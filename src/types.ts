@@ -1,6 +1,6 @@
 /** All page coordinates are PDF points in the page's upright (rotated) view, origin top-left. */
 
-export type Tool = 'pen' | 'highlighter' | 'eraser' | 'shape' | 'text' | 'stamp' | 'select' | 'snip' | 'link' | 'note' | 'cut' | 'place' | 'carry' | 'whiteout';
+export type Tool = 'pen' | 'highlighter' | 'eraser' | 'shape' | 'text' | 'stamp' | 'select' | 'snip' | 'link' | 'note' | 'cut' | 'place' | 'carry' | 'whiteout' | 'tempo';
 
 /** A key for each annotation tool, for a tablet with a keyboard. */
 export const TOOL_KEYS: Record<string, Tool> = { p: 'pen', h: 'highlighter', e: 'eraser', s: 'stamp', t: 'text', l: 'shape', v: 'select', b: 'snip', k: 'link', n: 'note', c: 'cut', m: 'place', w: 'whiteout' };
@@ -100,11 +100,30 @@ export interface CarryItem {
   h: number;
 }
 
+/** A tempo that starts here, shown as ♩ = 96. Tapped while reading, it starts the metronome at that tempo: see tempo.ts. */
+export interface TempoItem {
+  id: string;
+  type: 'tempo';
+  /** Middle of the mark. */
+  x: number;
+  y: number;
+  /** Beats a minute. */
+  bpm: number;
+  /** Beats in a bar, when this place has its own. Absent: as the metronome is set. */
+  beats?: number;
+  color: string;
+  /**
+   * Drawn at this multiple of the usual size. Absent means 1. It is not called `size`: a version that does not
+   * know this kind finds a marking under the eraser by its `size`, and has to leave this one alone.
+   */
+  scale?: number;
+}
+
 /** A page that is cut whole, as a marking to draw over it. */
 export const wholeCut = (w: number, h: number): CutItem => ({ id: 'whole', type: 'cut', x: 0, y: 0, w, h });
 
 /** Every marking belongs to a layer; markings saved before layers existed belong to the first one. */
-export type Item = (StrokeItem | TextItem | StampItem | ImageItem | NoteItem | CutItem | CarryItem) & { layer?: string };
+export type Item = (StrokeItem | TextItem | StampItem | ImageItem | NoteItem | CutItem | CarryItem | TempoItem) & { layer?: string };
 
 export interface Layer {
   id: string;
@@ -278,8 +297,15 @@ export const layerOf = (item: Item) => item.layer ?? DEFAULT_LAYER;
 export const MARK_SCALE_MIN = 0.4;
 export const MARK_SCALE_MAX = 2.5;
 
-/** Stamps, text and note icons drawn k times their saved size, around their own anchor. Pen strokes are left as drawn. */
+/** Stamps, text, note icons and tempo marks drawn k times their saved size, around their own anchor. Pen strokes are left as drawn. */
 export function scaleMarks(items: Item[], k: number): Item[] {
   if (k === 1) return items;
-  return items.map((i) => (i.type === 'stamp' || i.type === 'text' || i.type === 'note' ? { ...i, size: Math.round(i.size * k * 1000) / 1000 } : i));
+  return items.map((i) => (i.type === 'tempo' ? scaleTempo(i, k) : i.type === 'stamp' || i.type === 'text' || i.type === 'note' ? { ...i, size: Math.round(i.size * k * 1000) / 1000 } : i));
+}
+
+/** A tempo mark k times as large. One of the usual size says nothing about its size, so that it comes back from the screen as it was saved. */
+export function scaleTempo<T extends TempoItem>(item: T, k: number): T {
+  const { scale = 1, ...rest } = item;
+  const next = Math.round(scale * k * 1000) / 1000;
+  return (next === 1 ? rest : { ...rest, scale: next }) as T;
 }

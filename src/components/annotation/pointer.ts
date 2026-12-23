@@ -11,7 +11,7 @@ import { finishLasso, finishMove, finishScale, moveLasso, moveMove, moveScale, s
 import { finishShape, moveShape, startShape } from './shape';
 import { hasStylus } from './stylus';
 import { handleTap } from './tap';
-import { flagAt, holdToFlag, linkAt, noteAt } from './targets';
+import { flagAt, holdToFlag, linkAt, noteAt, tempoAt } from './targets';
 
 /*
  * Which pointer gets to do what. The rules are here and in the order they apply: the pen beats a finger, a palm
@@ -46,8 +46,8 @@ export const onPointerDown = (ctx: AnnotationContext, e: LayerPointerEvent) => {
   ctx.setHovering(false);
   if (e.pointerType === 'mouse' && e.button !== 0) return;
   let s = useStore.getState();
-  // A stylus on the page starts marking it straight away. Jump links and notes still open with a tap.
-  if (e.pointerType === 'pen' && !s.annotating && s.settings.penStarts && !s.locked && !s.pendingLink && !linkAt(ctx, toPage(ctx, e)) && !noteAt(ctx, toPage(ctx, e)) && !flagAt(ctx, toPage(ctx, e))) {
+  // A stylus on the page starts marking it straight away. Jump links and notes still open with a tap, and a tempo mark still plays.
+  if (e.pointerType === 'pen' && !s.annotating && s.settings.penStarts && !s.locked && !s.pendingLink && !linkAt(ctx, toPage(ctx, e)) && !noteAt(ctx, toPage(ctx, e)) && !flagAt(ctx, toPage(ctx, e)) && !tempoAt(ctx, toPage(ctx, e))) {
     s.startQuickInk();
     s = useStore.getState();
   }
@@ -90,7 +90,7 @@ export const onPointerDown = (ctx: AnnotationContext, e: LayerPointerEvent) => {
     started = startBox(tool, p, e.pointerId);
   } else if (tool === 'select') {
     started = startSelect(ctx, p, e.pointerId);
-  } else if (tool === 'text' || tool === 'stamp' || tool === 'note') {
+  } else if (tool === 'text' || tool === 'stamp' || tool === 'note' || tool === 'tempo') {
     started = startDragOwn(ctx, tool, p, e.pointerId);
   }
 
@@ -105,12 +105,12 @@ export const onPointerDown = (ctx: AnnotationContext, e: LayerPointerEvent) => {
 const hover = (ctx: AnnotationContext, e: LayerPointerEvent) => {
   const { gesture, itemsRef, hoverAt, hoverRef, setHovering, editor } = ctx;
   const s = useStore.getState();
-  const ready = !s.pendingLink && !s.locked && !editor && (s.annotating || (e.pointerType === 'pen' && s.settings.penStarts));
+  const ready = !s.pendingLink && !s.locked && !editor && !s.tempoEdit && (s.annotating || (e.pointerType === 'pen' && s.settings.penStarts));
   const erasing = penEraserButton(e);
   if (e.pointerType === 'touch' || (e.buttons !== 0 && !erasing) || gesture.current || !ready) return setHovering(false);
   const p = toPage(ctx, e);
   // Over a marking that would be moved or opened instead, there is nothing to place.
-  const taken = !erasing && ((s.tool === 'stamp' && itemsRef.current.some((i) => i.type === 'stamp' && hits(i, p.x, p.y, 6 * p.perPx))) || (s.tool !== 'eraser' && !!noteAt(ctx, p)));
+  const taken = !erasing && ((s.tool === 'stamp' && itemsRef.current.some((i) => i.type === 'stamp' && hits(i, p.x, p.y, 6 * p.perPx))) || (s.tool !== 'eraser' && !!noteAt(ctx, p)) || (s.tool === 'tempo' && !!tempoAt(ctx, p)));
   // Moved directly rather than through React: this runs for every report of the stylus. The eraser's reach is in screen pixels.
   hoverAt.current = `translate(${p.x} ${p.y})${erasing || s.tool === 'eraser' ? ` scale(${p.perPx})` : ''}`;
   hoverRef.current?.setAttribute('transform', hoverAt.current);
@@ -191,7 +191,7 @@ export const onPointerUp = (ctx: AnnotationContext, e: LayerPointerEvent) => {
   if (e.pointerType === 'pen') gestures.lastPenAt = performance.now();
 
   if (isTap && (g.kind === 'move' || g.kind === 'lasso')) {
-    // A tap with the select, text, stamp or note tool, not a drag.
+    // A tap with the select, text, stamp, note or tempo tool, not a drag.
     resetLive(ctx);
     handleTap(ctx, toPage(ctx, e));
     return;

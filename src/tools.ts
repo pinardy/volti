@@ -18,7 +18,7 @@ export const MEDIUM = 2;
 
 /** The tools whose markings come in sizes. Each remembers its own. */
 export type SizedTool = 'pen' | 'highlighter' | 'eraser' | 'shape' | 'text' | 'stamp' | 'whiteout';
-export const isSized = (tool: Tool): tool is SizedTool => !['select', 'snip', 'link', 'note', 'cut', 'place', 'carry'].includes(tool);
+export const isSized = (tool: Tool): tool is SizedTool => !['select', 'snip', 'link', 'note', 'cut', 'place', 'carry', 'tempo'].includes(tool);
 
 /** The tools whose lines can be made fainter. */
 export type FadingTool = 'pen' | 'highlighter' | 'shape';

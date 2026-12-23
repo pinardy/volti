@@ -6,7 +6,7 @@ import { uid, type StrokeItem } from '../../types';
 import { isWhiteout, topmostAt } from '../../whiteout';
 import type { AnnotationContext, DrawTool, GestureOf, ScreenPoint } from './context';
 import { commit, round, tag, toPage } from './page';
-import { noteAt, openNote } from './targets';
+import { noteAt, openNote, openTempo, tempoAt } from './targets';
 
 /** Holding the pen still this long at the end of a line, arrow, box or circle makes it a clean one. */
 const HOLD_MS = 600;
@@ -128,11 +128,13 @@ export const saveStroke = (ctx: AnnotationContext, g: GestureOf<'draw'>) => {
 };
 
 export const finishDraw = (ctx: AnnotationContext, g: GestureOf<'draw'>, e: ScreenPoint) => {
-  // A tap on a note reads it, also with the pen in hand: nobody means to leave a dot on it.
+  // A tap on a note reads it, also with the pen in hand: nobody means to leave a dot on it. Nor on a tempo mark, which is set instead.
   const p = toPage(ctx, e);
   const still = g.points.every((n, i) => Math.abs(n - g.points[i % 2]) < 4 * p.perPx);
   const note = still ? noteAt(ctx, p) : undefined;
+  const tempo = still && !note ? tempoAt(ctx, p) : undefined;
   if (note) openNote(ctx, p, note.id);
+  else if (tempo) openTempo(ctx, p, tempo);
   else {
     saveStroke(ctx, g);
     if (g.snap) gestureKnown('straighten');

@@ -1,13 +1,14 @@
 import * as db from './db';
 import { bounds } from './geometry';
 import { loadDoc, onDocClosed, type PdfDoc } from './pdf';
+import { tempoLabel } from './tempo';
 import { layerOf, layersOf, scaleMarks, type Score } from './types';
 
 /** A place where the words were found, with a little of the text around them. */
 export interface Hit {
   page: number;
   /** Printed in the score, or written on it. */
-  from: 'print' | 'text' | 'note';
+  from: 'print' | 'text' | 'note' | 'tempo';
   before: string;
   match: string;
   after: string;
@@ -126,11 +127,13 @@ export async function searchScore(score: Score, query: string, onPage: (hits: Hi
       if (box.x1 >= box.x0) hits.push({ page, from: 'print', ...snippet(printed.text, from, to), x: box.x0, y: box.y0, w: box.x1 - box.x0, h: box.y1 - box.y0 });
     }
     for (const item of written.get(page) ?? []) {
-      if (item.type !== 'text' && item.type !== 'note') continue;
-      const [first] = places(item.text, words);
+      // A tempo mark is found by its number.
+      if (item.type !== 'text' && item.type !== 'note' && item.type !== 'tempo') continue;
+      const text = item.type === 'tempo' ? tempoLabel(item.bpm) : item.text;
+      const [first] = places(text, words);
       if (!first) continue;
       const b = bounds(item);
-      hits.push({ page, from: item.type, ...snippet(item.text, ...first), x: b.x0, y: b.y0, w: b.x1 - b.x0, h: b.y1 - b.y0 });
+      hits.push({ page, from: item.type, ...snippet(text, ...first), x: b.x0, y: b.y0, w: b.x1 - b.x0, h: b.y1 - b.y0 });
     }
     if (!onPage(hits.sort((m, n) => m.y - n.y))) break;
   }
