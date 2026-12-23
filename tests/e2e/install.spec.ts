@@ -26,6 +26,26 @@ async function closeScore(page: Page) {
 /** What was asked of storage has been answered: the card would be on screen by now. */
 const settled = (page: Page) => page.waitForTimeout(400);
 
+/** Wait until the app has stored that the card is done with. It stores this after the card has gone, so a reload straight away could come first. */
+const putAway = (page: Page) =>
+  expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          new Promise<boolean>((resolve) => {
+            const q = indexedDB.open('leggio');
+            q.onsuccess = () => {
+              const get = q.result.transaction('kv').objectStore('kv').get('installCardSeen');
+              get.onsuccess = () => {
+                q.result.close();
+                resolve(get.result === true);
+              };
+            };
+          }),
+      ),
+    )
+    .toBe(true);
+
 type Offered = { __prompted: number };
 /** Chrome says that Volti can be installed. */
 const offerInstall = (page: Page) =>
@@ -99,6 +119,7 @@ test.describe('on an iPad', () => {
 
     await card(page).getByRole('button', { name: 'Do not show again' }).click();
     await expect(card(page)).toHaveCount(0);
+    await putAway(page);
     await page.reload();
     await expect(page.getByRole('heading', { name: 'Back to the music' })).toBeVisible();
     await settled(page);
@@ -155,6 +176,7 @@ test('where the browser offers it, a button installs Volti', async ({ page }) =>
   await expect(card(page)).toHaveCount(0);
 
   // The card is done with, but the way to install stays under Backup.
+  await putAway(page);
   await page.reload();
   await ready(page);
   await offerInstall(page);

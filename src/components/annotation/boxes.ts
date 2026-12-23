@@ -22,7 +22,11 @@ export async function drawPart(scoreId: string, page: number, box: Box, scale = 
   canvas.width = Math.ceil(w * scale);
   canvas.height = Math.ceil(h * scale);
   const viewport = pdfPage.getViewport({ scale });
-  await pdfPage.render({ canvas, viewport, transform: [1, 0, 0, 1, -box.x0 * scale, -box.y0 * scale] }).promise;
+  // This picture is shown at other sizes and on other screens. On a canvas that could be seen through, a browser smooths
+  // text in grey; on a solid one, some computers smooth it with coloured edges that suit their own screen only.
+  const canvasContext = canvas.getContext('2d');
+  if (!canvasContext) throw new Error('The page could not be drawn.');
+  await pdfPage.render({ canvas: null, canvasContext, viewport, transform: [1, 0, 0, 1, -box.x0 * scale, -box.y0 * scale] }).promise;
   return canvas;
 }
 
