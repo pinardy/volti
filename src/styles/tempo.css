@@ -1,0 +1,48 @@
+/* ---- Tempo marks ---- */
+/* On the page it is a button: it starts the metronome while reading, and opens its card while marking. */
+.tempo-mark {
+  cursor: pointer;
+}
+
+/* The card that sets a mark, hanging from it. It borrows the look of the metronome it speaks for. */
+.tempo-card {
+  position: fixed;
+  z-index: 24;
+  width: min(300px, calc(100vw - 16px));
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--bar-2);
+  color: var(--text);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.55);
+}
+
+/* Minus and plus, large enough for a finger that taps them many times over. */
+.tempo-step {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 56px;
+  height: 56px;
+  border-radius: 14px;
+  background: var(--bar-3);
+  color: var(--text);
+  font: 400 30px/1 var(--ui);
+}
+
+.tempo-step:active,
+.tempo-tap:active {
+  background: var(--press);
+}
+
+.tempo-card .tempo-value {
+  font-size: 48px;
+}
+
+.tempo-tap {
+  min-height: 52px;
+  font-size: 17px;
+}
+
+.tempo-card .note-actions {
+  margin-top: 0;
+}

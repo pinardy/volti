@@ -32,8 +32,8 @@ export const startSelect = (ctx: AnnotationContext, p: Spot, pointerId: number):
   return { kind: 'lasso', pointerId, points: [p.x, p.y] };
 };
 
-/** Text, stamps and notes can be dragged with their own tool. */
-export const startDragOwn = ({ itemsRef }: AnnotationContext, tool: 'text' | 'stamp' | 'note', p: Spot, pointerId: number): GestureOf<'move'> | null => {
+/** Text, stamps, notes and tempo marks can be dragged with their own tool. */
+export const startDragOwn = ({ itemsRef }: AnnotationContext, tool: 'text' | 'stamp' | 'note' | 'tempo', p: Spot, pointerId: number): GestureOf<'move'> | null => {
   const hit = [...itemsRef.current].reverse().find((item) => item.type === tool && hits(item, p.x, p.y, 6 * p.perPx));
   return hit ? { kind: 'move', pointerId, ids: [hit.id], x0: p.x, y0: p.y, dx: 0, dy: 0 } : null;
 };

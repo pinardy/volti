@@ -2,7 +2,8 @@ import type { PointerEvent as ReactPointerEvent } from 'react';
 import { bounds, hits } from '../../geometry';
 import { gestures } from '../../gestures';
 import { NOTE_SIZE, useStore } from '../../store';
-import type { Flag } from '../../types';
+import { playingFrom, startingTempo, tempoShape } from '../../tempo';
+import type { Flag, Item, TempoItem } from '../../types';
 import type { AnnotationContext, Spot } from './context';
 import { toPage } from './page';
 
@@ -20,6 +21,26 @@ export const linkAt = ({ page, linksRef }: AnnotationContext, p: Spot) => {
 export const flagAt = ({ page, flags }: AnnotationContext, p: Spot) => flags.find((f) => f.page === page && !f.done && Math.hypot(p.x - f.x - 4, p.y - f.y + 8) <= Math.max(14, 20 * p.perPx));
 
 export const noteAt = ({ itemsRef }: AnnotationContext, p: Spot) => [...itemsRef.current].reverse().find((item) => item.type === 'note' && hits(item, p.x, p.y, 8 * p.perPx));
+
+export const tempoAt = ({ itemsRef }: AnnotationContext, p: Spot) => [...itemsRef.current].reverse().find((item): item is Item & TempoItem => item.type === 'tempo' && hits(item, p.x, p.y, 8 * p.perPx));
+
+/** Start the metronome from a tempo mark, or stop it when it is playing from this one. */
+export const toggleTempo = ({ scoreId, page }: AnnotationContext, mark: TempoItem) => {
+  const s = useStore.getState();
+  const on = s.tempoPlaying?.id === mark.id && s.tempoPlaying.scoreId === scoreId;
+  s.playTempo(on ? null : playingFrom(scoreId, page, mark));
+};
+
+/** Open the card that sets a tempo mark: this one, or a new one at this spot. It hangs from the mark, as a note's card does. */
+export const openTempo = ({ scoreId, page, pt, svgRef, markScale }: AnnotationContext, p: { x: number; y: number }, mark: TempoItem | null) => {
+  const s = useStore.getState();
+  const bpm = mark?.bpm ?? startingTempo(s.scores[scoreId]);
+  const { x, y } = mark ?? p;
+  const b = tempoShape({ x, y, bpm, scale: mark ? mark.scale : markScale }).box;
+  const rect = svgRef.current!.getBoundingClientRect();
+  const k = rect.width / pt.w;
+  s.setTempoEdit({ scoreId, page, id: mark?.id ?? null, x, y, bpm, ...(mark?.beats ? { beats: mark.beats } : {}), anchor: { left: rect.left + b.x0 * k, top: rect.top + b.y0 * k, right: rect.left + b.x1 * k, bottom: rect.top + b.y1 * k } });
+};
 
 /** Press and hold a finger on the spot that went wrong, and it is flagged: no bars, no tools, no stylus. */
 export const holdToFlag = (ctx: AnnotationContext, e: ReactPointerEvent) => {

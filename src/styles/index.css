@@ -15,6 +15,8 @@
 @import './drawers.css';
 /* Metronome and tuner */
 @import './tools-card.css';
+/* Tempo marks on the page, and the card that sets one */
+@import './tempo.css';
 /* Cropped pages, selection, lasso */
 @import './selection.css';
 /* Page overview, dialogs, notes, magnifying glass, paper */

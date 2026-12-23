@@ -6,7 +6,7 @@ import { uid, type Item } from '../../types';
 import { topmostAt } from '../../whiteout';
 import type { AnnotationContext, Spot } from './context';
 import { commit, tag } from './page';
-import { flagAt, linkAt, noteAt, openFlag, openNote, savePlace } from './targets';
+import { flagAt, linkAt, noteAt, openFlag, openNote, openTempo, savePlace, tempoAt, toggleTempo } from './targets';
 
 /**
  * Taps are recognised on pointer-up rather than on "click": browsers swallow
@@ -31,6 +31,12 @@ export const handleTap = (ctx: AnnotationContext, p: Spot) => {
     openNote(ctx, p, note.id);
     return true;
   }
+  // A tempo mark starts the metronome, and stops it again. Under the lock it does nothing: the tap turns the page as anywhere else.
+  const tempo = tempoAt(ctx, p);
+  if (tempo && !s.annotating && !s.locked) {
+    toggleTempo(ctx, tempo);
+    return true;
+  }
   const flag = flagAt(ctx, p);
   if (flag && !s.annotating && !s.locked) {
     openFlag(ctx, flag);
@@ -49,9 +55,15 @@ export const handleTap = (ctx: AnnotationContext, p: Spot) => {
     openNote(ctx, p, null);
     return true;
   }
+  if (s.tool === 'tempo') {
+    openTempo(ctx, p, tempo ?? null);
+    return true;
+  }
   if (s.tool === 'select') {
     const hit = topmostAt(itemsRef.current, p.x, p.y, 5 * p.perPx);
     s.setSelection(hit ? { scoreId, page, ids: [hit.id] } : null);
+    // A tempo mark is set where it is selected: there is nothing else to tap it for.
+    if (hit?.type === 'tempo') openTempo(ctx, p, hit);
     return true;
   }
   if (s.tool === 'text') {

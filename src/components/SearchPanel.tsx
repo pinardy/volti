@@ -4,7 +4,7 @@ import { MAX_HITS, searchScore, type Hit } from '../search';
 import { useStore } from '../store';
 import { Icon } from './Icon';
 
-const SOURCES = { print: '', text: ', your text', note: ', your note' };
+const SOURCES = { print: '', text: ', your text', note: ', your note', tempo: ', your tempo mark' };
 
 /** Find words in the score: its printed text, and the text and notes written on it. */
 export function SearchPanel() {

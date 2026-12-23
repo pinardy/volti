@@ -13,6 +13,7 @@ import { PEN_KEYS, STARTER_STAMPS, penSlice } from './pen';
 import { carriedIn, readingSlice, withdrawOffer } from './reading';
 import { setlistsSlice } from './setlists';
 import { tabsSlice } from './tabs';
+import { playingAfter, tempoSlice } from './tempo';
 import { createShared, flushDeletes } from './shared';
 import type { State } from './state';
 
@@ -38,6 +39,7 @@ export const useStore = create<State>((set, get) => {
     ...layersSlice(set, get, shared),
     ...penSlice(set, get, shared),
     ...interfaceSlice(set, get, shared),
+    ...tempoSlice(set, get, shared),
   };
 });
 
@@ -89,6 +91,12 @@ useStore.subscribe(({ wayBack, activeId, scores, positions, spread, locked }) =>
   if (!wayBack) return;
   const score = activeId ? scores[activeId] : undefined;
   if (isOver(wayBack, { activeId, rev: score?.rev ?? 0, position: (activeId && positions[activeId]) || { page: 1, half: false }, spread, locked })) useStore.setState({ wayBack: null });
+});
+
+// A tempo mark that is playing goes on only while it is on its page: see playingAfter.
+useStore.subscribe((state, previous) => {
+  const tempoPlaying = playingAfter(state, previous);
+  if (tempoPlaying !== state.tempoPlaying) useStore.setState({ tempoPlaying });
 });
 
 // Leaving the page ends the chance to undo a deletion, so finish any that are waiting.

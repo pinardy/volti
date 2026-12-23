@@ -1,6 +1,7 @@
 import { getStroke } from 'perfect-freehand';
 import { stampExtent } from './stamps';
-import type { Item, ShapeKind, StrokeItem } from './types';
+import { tempoShape } from './tempo';
+import { scaleTempo, type Item, type ShapeKind, type StrokeItem, type TempoItem } from './types';
 
 const f = (n: number) => Math.round(n * 100) / 100;
 
@@ -138,6 +139,7 @@ function measure(item: Item): Box {
   }
   if (item.type === 'image' || item.type === 'cut' || item.type === 'carry') return { x0: item.x, y0: item.y, x1: item.x + item.w, y1: item.y + item.h };
   if (item.type === 'note') return { x0: item.x - item.size / 2, y0: item.y - item.size / 2, x1: item.x + item.size / 2, y1: item.y + item.size / 2 };
+  if (item.type === 'tempo') return tempoShape(item).box;
   const { hw, hh } = stampExtent(item.kind, item.size);
   return { x0: item.x - hw, y0: item.y - hh, x1: item.x + hw, y1: item.y + hh };
 }
@@ -406,6 +408,7 @@ export function scaleItem(item: Item, k: number, ox: number, oy: number): Item {
   const sy = (y: number) => oy + (y - oy) * k;
   if (item.type === 'stroke') return { ...item, width: item.width * k, points: item.points.map((n, i) => (i % 2 ? sy(n) : sx(n))) };
   if (item.type === 'image' || item.type === 'cut' || item.type === 'carry') return { ...item, x: sx(item.x), y: sy(item.y), w: item.w * k, h: item.h * k };
+  if (item.type === 'tempo') return scaleTempo({ ...item, x: sx(item.x), y: sy(item.y) }, k);
   return { ...item, x: sx(item.x), y: sy(item.y), size: item.size * k };
 }
 
@@ -444,6 +447,7 @@ export function stretchItem<T extends Item>(item: T, sx: number, sy: number): T 
   const k = Math.sqrt(sx * sy);
   if (item.type === 'stroke') return { ...item, width: f(item.width * k), points: item.points.map((n, i) => f(n * (i % 2 ? sy : sx))) };
   if (item.type === 'image' || item.type === 'cut' || item.type === 'carry') return { ...item, x: f(item.x * sx), y: f(item.y * sy), w: f(item.w * sx), h: f(item.h * sy) };
+  if (item.type === 'tempo') return scaleTempo({ ...item, x: f(item.x * sx), y: f(item.y * sy) } as T & TempoItem, k);
   return { ...item, x: f(item.x * sx), y: f(item.y * sy), size: f(item.size * k) };
 }
 

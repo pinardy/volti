@@ -20,6 +20,7 @@ import { WayBack } from './components/WayBack';
 import { Welcome } from './components/Welcome';
 import { Loupe } from './components/Loupe';
 import { NoteCard } from './components/NoteCard';
+import { TempoCard } from './components/TempoCard';
 import { PasswordDialog } from './components/PasswordDialog';
 import { PlayOrderPanel } from './components/PlayOrderPanel';
 import { SearchPanel } from './components/SearchPanel';
@@ -342,6 +343,8 @@ export default function App() {
   const toolsOpen = useStore((s) => s.toolsOpen);
   const tools = usePresence(toolsOpen);
   const toolsBusy = useStore((s) => s.toolsBusy);
+  // A tap on a tempo mark starts the metronome without opening its card.
+  const tempoPlaying = useStore((s) => !!s.tempoPlaying);
   useTheme();
   useHints();
   useUpdates();
@@ -552,11 +555,12 @@ export default function App() {
           <PlayOrderPanel />
           <CropPanel />
           <LayersPanel />
-          {(tools.mounted || toolsBusy) && <ToolsCard closing={tools.closing} open={tools.mounted} />}
+          {(tools.mounted || toolsBusy || tempoPlaying) && <ToolsCard closing={tools.closing} open={tools.mounted} />}
         </>
       )}
       <ScanPanel />
       <NoteCard />
+      <TempoCard />
       <PasswordDialog />
       {lockOn && <LockBadge />}
       <ImportProgress />

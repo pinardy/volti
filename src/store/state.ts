@@ -9,9 +9,10 @@ import type { PenSlice } from './pen';
 import type { ReadingSlice } from './reading';
 import type { SetlistsSlice } from './setlists';
 import type { TabsSlice } from './tabs';
+import type { TempoSlice } from './tempo';
 import type { createShared } from './shared';
 
-export type State = LibrarySlice & ImportingSlice & SetlistsSlice & TabsSlice & ReadingSlice & LandmarksSlice & MarkingsSlice & LayersSlice & PenSlice & InterfaceSlice;
+export type State = LibrarySlice & ImportingSlice & SetlistsSlice & TabsSlice & ReadingSlice & LandmarksSlice & MarkingsSlice & LayersSlice & PenSlice & InterfaceSlice & TempoSlice;
 
 export type Set = StoreApi<State>['setState'];
 export type Get = StoreApi<State>['getState'];
