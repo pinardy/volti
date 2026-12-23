@@ -38,6 +38,7 @@ describe('what a stamp of your own can hold', () => {
     expect(leftOutNames([pen('a', [0, 0, 5, 5])])).toBe('');
     expect(leftOutNames([note, { ...note, id: 'n2' }])).toBe('notes');
     expect(leftOutNames([whiteout, pen('a', [0, 0, 5, 5]), note])).toBe('notes and white-out');
+    expect(leftOutNames([{ id: 't', type: 'tempo', x: 0, y: 0, bpm: 96, color: '#111111' }, pen('a', [0, 0, 5, 5])])).toBe('tempo marks');
     expect(leftOutNames([picture, carry, cut, note, whiteout])).toBe('notes, cuts, bars brought forward, white-out and pasted pictures');
     expect(leftOutNames([{ id: 'x', type: 'hologram' } as unknown as Item])).toBe('other markings');
   });

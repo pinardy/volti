@@ -59,6 +59,7 @@ const LEFT_OUT: [(item: Item) => boolean, string][] = [
   [(i) => i.type === 'carry', 'bars brought forward'],
   [(i) => i.type === 'stroke' && i.tool === 'whiteout', 'white-out'],
   [(i) => i.type === 'image', 'pasted pictures'],
+  [(i) => i.type === 'tempo', 'tempo marks'],
 ];
 
 /** The kinds of marking among these that a stamp cannot hold, in words: "notes and white-out". Empty when there are none. */

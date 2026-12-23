@@ -32,6 +32,10 @@ The name comes from *volti subito* (V.S.), the marking that tells you to turn th
 - 🌫️ **Clean up a faint copy**: a switch for each score that shows a grey photocopy with whiter paper and darker notes.
 - 🔁 **Replace the PDF** of a score with a corrected part or a cleaner copy. Markings, bookmarks, flags and setlists stay.
 - 📤 **Send bars as a picture**: box some bars with Copy bars and send them, markings included, to any chat or mail.
+- 🔂 **Play order**: say once which pages are repeated, and every turn forward goes to the next page that is played. No turning back for a repeat, D.S. or coda.
+- 🧭 **A map of the piece** along the page slider: rehearsal letters to tap, with flags, bookmarks and cut pages marked.
+- ♩ **Tempo marks**: put a tempo where it starts, then tap it while reading to start the metronome at that speed.
+- 🖋️ **Your own stamps**: select something you drew, save it as a stamp, and put it down again with one tap in any score.
 - ⏭️ **Cuts**: drag a box over what is not played to grey it out. Turning pages skips a page that is cut whole.
 - ↪️ **Turn early**: for a page turn that comes while both hands are busy, box the last bars of the page from an earlier rest onward. They also show at the top of the next page, so you turn at the rest and read on.
 - 🚩 **Flag it for later**: press and hold a finger where something went wrong. The list of flags, across all your scores, is there to tick off when you practise.
