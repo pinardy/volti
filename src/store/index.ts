@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import * as db from '../db';
+import { withoutLostStamps } from '../ownStamps';
 import { rememberSession } from '../session';
 import { isOver } from '../wayBack';
 import { importingSlice } from './importing';
@@ -8,7 +9,7 @@ import { landmarksSlice } from './landmarks';
 import { layersSlice } from './layers';
 import { librarySlice } from './library';
 import { markingsSlice } from './markings';
-import { PEN_KEYS, penSlice } from './pen';
+import { PEN_KEYS, STARTER_STAMPS, penSlice } from './pen';
 import { carriedIn, readingSlice, withdrawOffer } from './reading';
 import { setlistsSlice } from './setlists';
 import { tabsSlice } from './tabs';
@@ -49,6 +50,13 @@ useStore.subscribe((state, previous) => {
     // Not worth a warning when it fails: it is saved with the next change.
     db.setValue('pen', Object.fromEntries(PEN_KEYS.map((key) => [key, state[key]]))).catch(() => {});
   }
+});
+
+// A stamp of your own that was removed, here or in another window, is no longer in hand or among the recent ones.
+useStore.subscribe((state, previous) => {
+  if (state.customStamps === previous.customStamps) return;
+  const kept = withoutLostStamps(state.customStamps, state.stampKind, state.recentStamps, STARTER_STAMPS[0]);
+  if (kept) useStore.setState(kept);
 });
 
 // Remember which tabs are open between visits, and where this window is in them.

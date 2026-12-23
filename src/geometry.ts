@@ -59,6 +59,8 @@ let measureCtx: CanvasRenderingContext2D | null = null;
 export const TEXT_LINE = 1.25;
 
 export function textWidth(text: string, size: number) {
+  // Where there is nothing to measure with, a fair guess.
+  if (typeof document === 'undefined') return text.length * size * 0.55;
   measureCtx ??= document.createElement('canvas').getContext('2d');
   if (!measureCtx) return text.length * size * 0.55;
   measureCtx.font = `${size}px Helvetica, Arial, sans-serif`;

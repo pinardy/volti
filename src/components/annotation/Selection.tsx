@@ -1,7 +1,5 @@
-import { typed } from '../../forms';
-import { unionBounds, type Box } from '../../geometry';
-import { moveItem, useStore } from '../../store';
-import { uid, type Item } from '../../types';
+import type { Box } from '../../geometry';
+import { useStore } from '../../store';
 import { Icon } from '../Icon';
 import type { PageSize } from './context';
 import { stopPress } from './stopPress';
@@ -17,13 +15,14 @@ export function SelectionBox({ box }: { box: Box }) {
   );
 }
 
-/** What can be done with the selection, above it or, near the top of the page, below. */
-export function SelectionActions({ box, pt, onName }: { box: Box; pt: PageSize; onName: () => void }) {
+/** What can be done with the selection, above it or, near the top of the page, below. `stampable`: something in it can be kept as a stamp. */
+export function SelectionActions({ box, pt, stampable }: { box: Box; pt: PageSize; stampable: boolean }) {
   return (
     <div
       className={`sel-actions${box.y0 < 60 ? ' sel-actions-below' : ''}`}
       style={{
-        left: `${(Math.min(Math.max((box.x0 + box.x1) / 2, 90), pt.w - 90) / pt.w) * 100}%`,
+        // Over the middle of the selection, as far as the bar then stays on the page. (How far it reaches to each side on a narrow screen is in the styles.)
+        left: `clamp(var(--sel-reach), ${(Math.min(Math.max((box.x0 + box.x1) / 2, 90), pt.w - 90) / pt.w) * 100}%, calc(100% - var(--sel-reach)))`,
         top: `${((box.y0 < 60 ? box.y1 + pad : box.y0 - pad) / pt.h) * 100}%`,
       }}
       onPointerDown={stopPress}
@@ -37,52 +36,16 @@ export function SelectionActions({ box, pt, onName }: { box: Box; pt: PageSize; 
         <Icon name="duplicate" size={18} />
         Duplicate
       </button>
-      <button onClick={onName}>
-        <Icon name="stamp" size={18} />
-        Save as stamp
-      </button>
+      {stampable && (
+        <button onClick={() => useStore.getState().saveCustomStamp()}>
+          <Icon name="stamp" size={18} />
+          Save as stamp
+        </button>
+      )}
       <button onClick={() => useStore.getState().deleteSelection()}>
         <Icon name="trash" size={18} />
         Delete
       </button>
     </div>
-  );
-}
-
-/** Asks for a name, and saves the markings with these ids as a stamp. */
-export function StampNamer({ box, pt, items, ids, onClose }: { box: Box; pt: PageSize; items: Item[]; ids: string[]; onClose: () => void }) {
-  return (
-    <form
-      className="stamp-namer"
-      style={{ left: `${(Math.min(Math.max((box.x0 + box.x1) / 2, 120), pt.w - 120) / pt.w) * 100}%`, top: `${((box.y1 + pad) / pt.h) * 100}%` }}
-      onPointerDown={stopPress}
-      onPointerUp={stopPress}
-      onSubmit={(e) => {
-        e.preventDefault();
-        const name = typed(e.currentTarget, 'name');
-        const chosen = items.filter((i) => ids.includes(i.id));
-        const b = unionBounds(chosen)!;
-        const cx = (b.x0 + b.x1) / 2;
-        const cy = (b.y0 + b.y1) / 2;
-        // Store the drawing centred on (0, 0) at the medium stamp size, without its layer.
-        useStore.getState().saveCustomStamp(
-          name,
-          chosen.map((i) => {
-            const moved = moveItem(i, -cx, -cy);
-            delete moved.layer;
-            return { ...moved, id: uid() };
-          }),
-        );
-        onClose();
-      }}
-    >
-      <input name="name" autoFocus placeholder="Stamp name, for example Breath" aria-label="Stamp name" onKeyDown={(e) => e.stopPropagation()} />
-      <button className="btn btn-primary" type="submit">
-        Save
-      </button>
-      <button className="btn" type="button" onClick={onClose}>
-        Cancel
-      </button>
-    </form>
   );
 }

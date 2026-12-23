@@ -1,6 +1,7 @@
 import { hits } from '../../geometry';
 import { nextLabel } from '../../places';
-import { MEDIUM, STAMP_SIZES, TEXT_SIZES, moveItem, scaleItem, useStore } from '../../store';
+import { isOwnKind, ownStamp, ownStampScale, placeStamp } from '../../ownStamps';
+import { STAMP_SIZES, TEXT_SIZES, useStore } from '../../store';
 import { uid, type Item } from '../../types';
 import { topmostAt } from '../../whiteout';
 import type { AnnotationContext, Spot } from './context';
@@ -61,12 +62,11 @@ export const handleTap = (ctx: AnnotationContext, p: Spot) => {
     return true;
   }
   if (s.tool === 'stamp') {
-    if (s.stampKind.startsWith('custom:')) {
-      // A saved drawing: place a copy of its markings centred on the tap, scaled with the size buttons.
-      const custom = s.customStamps.find((c) => `custom:${c.id}` === s.stampKind);
-      if (!custom) return true;
-      const k = (STAMP_SIZES[s.sizes.stamp] / STAMP_SIZES[MEDIUM]) * markScale;
-      const placed = custom.items.map((i) => tag(ctx, { ...moveItem(scaleItem(i, k, 0, 0), p.x, p.y), id: uid() }));
+    if (isOwnKind(s.stampKind)) {
+      // A stamp of your own: copies of its markings around the tap, all in one step that undo takes back.
+      const own = ownStamp(s.customStamps, s.stampKind);
+      if (!own) return true;
+      const placed = placeStamp(own, p.x, p.y, ownStampScale(s.sizes.stamp) * markScale, uid).map((item) => tag(ctx, item));
       commit(ctx, [...itemsRef.current, ...placed]);
       return true;
     }

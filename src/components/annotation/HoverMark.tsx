@@ -1,4 +1,5 @@
-import { ERASER_RADII, HIGHLIGHT_WIDTHS, MEDIUM, NOTE_SIZE, PEN_WIDTHS, STAMP_SIZES, WHITEOUT_WIDTHS, scaleItem, useStore } from '../../store';
+import { ownStamp, ownStampScale, placeStamp } from '../../ownStamps';
+import { ERASER_RADII, HIGHLIGHT_WIDTHS, NOTE_SIZE, PEN_WIDTHS, STAMP_SIZES, WHITEOUT_WIDTHS, useStore } from '../../store';
 import { ItemView } from '../Ink';
 
 /** What the tool in hand would leave on the page, drawn around (0, 0): a dot as wide as the line, the stamp itself, or the eraser's reach. */
@@ -19,11 +20,12 @@ export function HoverMark({ markScale }: { markScale: number }) {
   if (tool === 'note') return <g opacity={0.6}><ItemView item={{ id: 'hover', type: 'note', x: 0, y: 0, size: NOTE_SIZE * markScale, text: '' }} /></g>;
   if (tool !== 'stamp') return null;
   const size = STAMP_SIZES[sizes.stamp] * markScale;
-  const custom = customStamps.find((c) => `custom:${c.id}` === stampKind);
+  const own = ownStamp(customStamps, stampKind);
   return (
     <g opacity={0.5}>
-      {custom ? (
-        custom.items.map((i) => <ItemView key={i.id} item={scaleItem(i, size / STAMP_SIZES[MEDIUM], 0, 0)} />)
+      {own ? (
+        // A stamp of your own, as it would go down.
+        placeStamp(own, 0, 0, ownStampScale(sizes.stamp) * markScale, () => 'hover').map((item, n) => <ItemView key={n} item={item} />)
       ) : (
         <ItemView item={{ id: 'hover', type: 'stamp', kind: stampKind, x: 0, y: 0, size, color: inkColor }} />
       )}

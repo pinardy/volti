@@ -103,6 +103,36 @@
   }
 }
 
+/* How far the bar reaches to each side of its middle where that must be kept on the page: nowhere but on a phone. */
+.sel-actions {
+  --sel-reach: 0px;
+}
+
+/* On a phone the bar is nearly as wide as the screen. It has a set width there, whatever the font, so that it can be
+   kept clear of the page's edges; each name goes under its icon, on two lines if it must. */
+@media (max-width: 520px) {
+  .sel-actions {
+    --sel-width: min(340px, calc(100vw - 12px));
+    --sel-reach: calc(var(--sel-width) / 2 + 6px);
+    box-sizing: border-box;
+    width: var(--sel-width);
+    white-space: normal;
+  }
+
+  .sel-actions button {
+    flex: 1 1 auto;
+    flex-direction: column;
+    justify-content: center;
+    gap: 1px;
+    min-width: 0;
+    min-height: 46px;
+    padding: 3px 4px;
+    font-size: 12px;
+    line-height: 1.15;
+    text-align: center;
+  }
+}
+
 .segments-inline {
   margin: 0;
   display: inline-flex;
