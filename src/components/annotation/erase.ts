@@ -1,6 +1,6 @@
-import { eraseFromStroke, hits } from '../../geometry';
 import { ERASER_RADII, useStore } from '../../store';
-import { uid, type Item } from '../../types';
+import { uid } from '../../types';
+import { rubAt } from '../../whiteout';
 import type { AnnotationContext, Gesture, GestureOf, ScreenPoint } from './context';
 import { commit, toPage } from './page';
 import { linkAt } from './targets';
@@ -15,7 +15,7 @@ export const syncPenErasing = (held: boolean) => {
 
 export const startErase = (ctx: AnnotationContext, e: ScreenPoint & { pointerId: number }, byButton: boolean): Gesture => {
   const { itemsRef } = ctx;
-  const g: Gesture = { kind: 'erase', pointerId: e.pointerId, part: useStore.getState().eraserMode === 'part', from: itemsRef.current, working: itemsRef.current, changed: false, byButton };
+  const g: Gesture = { kind: 'erase', pointerId: e.pointerId, part: useStore.getState().eraserMode === 'part', from: itemsRef.current, working: itemsRef.current, wrote: false, changed: false, byButton };
   eraseAt(ctx, g, e);
   return g;
 };
@@ -25,22 +25,10 @@ export const eraseAt = (ctx: AnnotationContext, g: GestureOf<'erase'>, e: Screen
   const reach = ERASER_RADII[useStore.getState().sizes.eraser];
   const radius = (g.part ? (reach * 2) / 3 : reach) * p.perPx;
   ctx.setReach({ x: p.x, y: p.y, r: radius });
-  const next: Item[] = [];
-  let changed = false;
-  for (const item of g.working) {
-    if (g.part && item.type === 'stroke') {
-      const pieces = eraseFromStroke(item, p.x, p.y, radius, uid);
-      if (pieces) {
-        next.push(...pieces);
-        changed = true;
-      } else next.push(item);
-    } else if (hits(item, p.x, p.y, radius)) changed = true;
-    else next.push(item);
-  }
-  if (changed) {
-    g.working = next;
+  // What is written goes before the white-out under it: see rubAt.
+  if (rubAt(g, p.x, p.y, radius, uid)) {
     g.changed = true;
-    ctx.setWorking(next);
+    ctx.setWorking(g.working);
   }
   const link = linkAt(ctx, p);
   if (link) useStore.getState().removeLink(ctx.scoreId, link.id);

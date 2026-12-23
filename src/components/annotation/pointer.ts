@@ -3,7 +3,7 @@ import { hits } from '../../geometry';
 import { gestures } from '../../gestures';
 import { useStore } from '../../store';
 import { finishBox, moveBox, startBox } from './boxes';
-import type { AnnotationContext, Gesture } from './context';
+import { isDrawTool, type AnnotationContext, type Gesture } from './context';
 import { finishDraw, grabWhenHeld, moveDraw, saveStroke, startDraw } from './draw';
 import { eraseAt, finishErase, penEraserButton, startErase, syncPenErasing } from './erase';
 import { toPage } from './page';
@@ -78,7 +78,7 @@ export const onPointerDown = (ctx: AnnotationContext, e: LayerPointerEvent) => {
   if (e.pointerType === 'pen') syncPenErasing(byButton);
   const tool = byButton ? 'eraser' : s.tool;
 
-  if (tool === 'pen' || tool === 'highlighter') {
+  if (isDrawTool(tool)) {
     const draw = startDraw(ctx, tool, e);
     started = draw;
     grabWhenHeld(ctx, draw);
@@ -145,7 +145,7 @@ export const onPointerMove = (ctx: AnnotationContext, e: LayerPointerEvent) => {
       finishErase(ctx, g);
       ctx.setWorking(null);
       ctx.setReach(null);
-      gesture.current = tool === 'pen' || tool === 'highlighter' ? startDraw(ctx, tool, e) : startErase(ctx, e, false);
+      gesture.current = isDrawTool(tool) ? startDraw(ctx, tool, e) : startErase(ctx, e, false);
       return;
     }
   }

@@ -1,9 +1,10 @@
 import type { PointerEvent as ReactPointerEvent } from 'react';
-import { hits, inkOutline, pathD, polygonD, polylineD, recogniseShape, stretchShape } from '../../geometry';
+import { inkOutline, pathD, polygonD, polylineD, recogniseShape, stretchShape } from '../../geometry';
 import { gestureKnown, moment } from '../../hints';
-import { HIGHLIGHT_WIDTHS, PEN_WIDTHS, useStore } from '../../store';
+import { HIGHLIGHT_WIDTHS, PAPER_WHITE, PEN_WIDTHS, WHITEOUT_WIDTHS, useStore } from '../../store';
 import { uid, type StrokeItem } from '../../types';
-import type { AnnotationContext, GestureOf, ScreenPoint } from './context';
+import { isWhiteout, topmostAt } from '../../whiteout';
+import type { AnnotationContext, DrawTool, GestureOf, ScreenPoint } from './context';
 import { commit, round, tag, toPage } from './page';
 import { noteAt, openNote } from './targets';
 
@@ -12,21 +13,28 @@ const HOLD_MS = 600;
 /** Holding the pen still this long on a marking, before drawing anything, picks it up to move it. */
 const GRAB_MS = 450;
 
-export const startDraw = (ctx: AnnotationContext, tool: 'pen' | 'highlighter', e: ScreenPoint & { pointerId: number; pointerType: string; pressure: number }): GestureOf<'draw'> => {
+export const startDraw = (ctx: AnnotationContext, tool: DrawTool, e: ScreenPoint & { pointerId: number; pointerType: string; pressure: number }): GestureOf<'draw'> => {
   const s = useStore.getState();
   const p = toPage(ctx, e);
-  const highlighter = tool === 'highlighter';
-  const pressured = !highlighter && e.pointerType === 'pen';
-  const width = highlighter ? HIGHLIGHT_WIDTHS[s.sizes.highlighter] : PEN_WIDTHS[s.sizes.pen];
+  // Only the pen follows how hard the stylus presses: a highlight or a strip of white-out is as wide all along.
+  const pressured = tool === 'pen' && e.pointerType === 'pen';
+  const width = tool === 'highlighter' ? HIGHLIGHT_WIDTHS[s.sizes.highlighter] : tool === 'whiteout' ? WHITEOUT_WIDTHS[s.sizes.whiteout] : PEN_WIDTHS[s.sizes.pen];
   ctx.setLive({
     tool,
-    color: highlighter ? s.highlightColor : s.inkColor,
+    color: tool === 'highlighter' ? s.highlightColor : tool === 'whiteout' ? PAPER_WHITE : s.inkColor,
     width,
-    opacity: s.opacities[tool],
+    // White-out that let the print show through would cover nothing.
+    opacity: tool === 'whiteout' ? 1 : s.opacities[tool],
     filled: pressured,
     d: '',
   });
-  return { kind: 'draw', pointerId: e.pointerId, points: [p.x, p.y], pressure: pressured ? [Math.max(0.05, e.pressure || 0.5)] : null, width, still: { x: e.clientX, y: e.clientY }, snap: null };
+  return { kind: 'draw', tool, pointerId: e.pointerId, points: [p.x, p.y], pressure: pressured ? [Math.max(0.05, e.pressure || 0.5)] : null, width, still: { x: e.clientX, y: e.clientY }, snap: null };
+};
+
+/** The clean shape a stroke was meant to be. White-out is ruled straight, but never made an arrow, a box or a ring: those would cover nothing. */
+const meant = (g: GestureOf<'draw'>, perPx: number) => {
+  const shape = recogniseShape(g.points, perPx);
+  return shape && (g.tool !== 'whiteout' || shape.kind === 'line') ? shape : null;
 };
 
 /**
@@ -36,7 +44,7 @@ export const startDraw = (ctx: AnnotationContext, tool: 'pen' | 'highlighter', e
  */
 const tidy = ({ gesture, svgRef, pt, setLive }: AnnotationContext, g: GestureOf<'draw'>) => {
   if (gesture.current !== g || g.snap || !svgRef.current) return;
-  const shape = recogniseShape(g.points, pt.w / svgRef.current.getBoundingClientRect().width);
+  const shape = meant(g, pt.w / svgRef.current.getBoundingClientRect().width);
   if (!shape) return;
   const x = g.points[g.points.length - 2];
   const y = g.points[g.points.length - 1];
@@ -50,13 +58,15 @@ const tidy = ({ gesture, svgRef, pt, setLive }: AnnotationContext, g: GestureOf<
  * Press and hold on a marking with the pen or highlighter, and it is picked up: drag it where it
  * belongs and lift, without going to Select and back. Only a pen that has not drawn anything yet,
  * so a slow start to a stroke over existing ink still draws.
+ *
+ * White-out is there to be written on, so a pen that rests on it does not pick it up. The white-out tool does.
  */
 const grab = ({ scoreId, page, pt, gesture, svgRef, itemsRef, holdTimer, setLive }: AnnotationContext, g: GestureOf<'draw'>) => {
   if (gesture.current !== g || g.snap || !svgRef.current) return;
   const perPx = pt.w / svgRef.current.getBoundingClientRect().width;
   const [x0, y0] = g.points;
   for (let i = 2; i < g.points.length; i += 2) if (Math.hypot(g.points[i] - x0, g.points[i + 1] - y0) > 4 * perPx) return;
-  const hit = [...itemsRef.current].reverse().find((item) => hits(item, x0, y0, 6 * perPx));
+  const hit = topmostAt(itemsRef.current, x0, y0, 6 * perPx, (item) => g.tool === 'whiteout' || !isWhiteout(item));
   if (!hit) return;
   window.clearTimeout(holdTimer.current);
   setLive(null);
@@ -107,7 +117,7 @@ export const moveDraw = (ctx: AnnotationContext, g: GestureOf<'draw'>, e: ReactP
   liveFrame.current ||= requestAnimationFrame(() => paintLive(ctx));
 };
 
-/** Save a finished pen or highlighter stroke. */
+/** Save a finished pen, highlighter or white-out stroke. */
 export const saveStroke = (ctx: AnnotationContext, g: GestureOf<'draw'>) => {
   const { live, itemsRef } = ctx;
   if (!live) return;
@@ -126,6 +136,6 @@ export const finishDraw = (ctx: AnnotationContext, g: GestureOf<'draw'>, e: Scre
   else {
     saveStroke(ctx, g);
     if (g.snap) gestureKnown('straighten');
-    else if (recogniseShape(g.points, p.perPx)) moment('roughShape');
+    else if (meant(g, p.perPx)) moment('roughShape');
   }
 };

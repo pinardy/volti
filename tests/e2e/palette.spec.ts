@@ -19,7 +19,7 @@ test.describe('the More tools menu', () => {
     await more(page).click();
     const names = (group: string) => menu(page).getByRole('group', { name: group, exact: true }).getByRole('button').evaluateAll((all) => all.map((b) => b.getAttribute('aria-label')));
     await expect(menu(page).getByRole('heading')).toHaveText(['Mark the page', 'Set up the score']);
-    expect(await names('Mark the page')).toEqual(['Stamps', 'Text', 'Note', 'Lines and shapes', 'Select', 'Copy part of the page']);
+    expect(await names('Mark the page')).toEqual(['Stamps', 'Text', 'Note', 'Lines and shapes', 'White-out', 'Select', 'Copy part of the page']);
     expect(await names('Set up the score')).toEqual(['Jump link', 'Cut a passage', 'Turn early: bring bars to the next page', 'Mark bars and letters']);
   });
 

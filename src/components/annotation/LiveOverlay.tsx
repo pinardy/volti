@@ -1,8 +1,18 @@
 import type { RefObject } from 'react';
 import type { Live, Overlay } from './context';
 
-/** The stroke being drawn. Between renders its path is written straight to the element, through `pathRef`. */
-export function LiveStroke({ live, pathRef }: { live: Live; pathRef: RefObject<SVGPathElement | null> }) {
+/**
+ * The stroke being drawn. Between renders its path is written straight to the element, through `pathRef`.
+ * With an `id` only the path itself is kept here, for a layer that draws it more than once (white-out, with its outline).
+ */
+export function LiveStroke({ live, pathRef, id }: { live: Live; pathRef: RefObject<SVGPathElement | null>; id?: string }) {
+  if (id) {
+    return (
+      <defs>
+        <path ref={pathRef} id={id} d={live.d} />
+      </defs>
+    );
+  }
   return live.filled ? (
     <path ref={pathRef} d={live.d} fill={live.color} opacity={live.opacity} />
   ) : (

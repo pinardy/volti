@@ -2,19 +2,22 @@ import { bounds, type Box } from '../../geometry';
 import { loadDoc } from '../../pdf';
 import { SEND_MS, sendBars } from '../../sendBars';
 import { pageBeside, pageKey, useStore } from '../../store';
-import { uid, type ImageItem } from '../../types';
+import { uid, type ImageItem, type Item } from '../../types';
+import { isWhiteout, paintWhiteout } from '../../whiteout';
 import type { AnnotationContext, GestureOf, Spot } from './context';
 import { commit, tag } from './page';
 
 /** A cut wider and taller than this share of the page is the whole page. */
 const WHOLE = { w: 0.75, h: 0.88 };
 
+/** How sharply a part of the page is drawn to be pasted, in pixels to a point. */
+const pasteScale = (box: Box) => Math.max(1.5, Math.min(4, 1800 / Math.max(box.x1 - box.x0, box.y1 - box.y0)));
+
 /** Draw a rectangle of the printed page, on white. Without a `scale` (pixels to a point) it is drawn sharply enough to paste. */
-export async function drawPart(scoreId: string, page: number, box: Box, scale?: number): Promise<HTMLCanvasElement> {
+export async function drawPart(scoreId: string, page: number, box: Box, scale = pasteScale(box)): Promise<HTMLCanvasElement> {
   const pdfPage = await (await loadDoc(scoreId)).getPage(page);
   const w = box.x1 - box.x0;
   const h = box.y1 - box.y0;
-  scale ??= Math.max(1.5, Math.min(4, 1800 / Math.max(w, h)));
   const canvas = document.createElement('canvas');
   canvas.width = Math.ceil(w * scale);
   canvas.height = Math.ceil(h * scale);
@@ -23,9 +26,11 @@ export async function drawPart(scoreId: string, page: number, box: Box, scale?: 
   return canvas;
 }
 
-/** Copy a rectangle of the printed page as a sharp picture. */
-async function snipPage(scoreId: string, page: number, box: Box): Promise<string> {
-  const canvas = await drawPart(scoreId, page, box);
+/** Copy a rectangle of the printed page as a sharp picture, with what is whited out on it (among `items`) left blank. */
+async function snipPage(scoreId: string, page: number, box: Box, items: Item[]): Promise<string> {
+  const scale = pasteScale(box);
+  const canvas = await drawPart(scoreId, page, box, scale);
+  paintWhiteout(canvas, items, box, scale);
   const url = canvas.toDataURL('image/png');
   canvas.width = canvas.height = 0;
   return url;
@@ -49,12 +54,12 @@ export const finishBox = (ctx: AnnotationContext, g: GestureOf<'snip'>) => {
 const finishSnip = async ({ scoreId, page, pt, itemsRef, svgRef }: AnnotationContext, box: Box) => {
   const s = useStore.getState();
   try {
-    const src = await snipPage(scoreId, page, box);
+    const src = await snipPage(scoreId, page, box, itemsRef.current);
     const image: ImageItem = { id: uid(), type: 'image', x: box.x0, y: box.y0, w: box.x1 - box.x0, h: box.y1 - box.y0, src };
-    // Markings that sit inside the snipped area come along with it.
+    // Markings that sit inside the snipped area come along with it. White-out is in the picture already: pasted as a marking it would lie under the picture.
     const inside = itemsRef.current.filter((item) => {
       const b = bounds(item);
-      return b.x0 >= box.x0 && b.x1 <= box.x1 && b.y0 >= box.y0 && b.y1 <= box.y1;
+      return !isWhiteout(item) && b.x0 >= box.x0 && b.x1 <= box.x1 && b.y0 >= box.y0 && b.y1 <= box.y1;
     });
     s.setClipboard([image, ...inside], pageKey(scoreId, page));
     // The same bars can go to someone as a picture, with whatever is marked in the box, wholly inside it or not.

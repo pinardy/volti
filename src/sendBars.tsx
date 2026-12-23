@@ -1,3 +1,4 @@
+import { isWhiteout, paintWhiteout } from './whiteout';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { StaticInk, isHighlight } from './components/Ink';
@@ -130,7 +131,7 @@ async function makePicture({ scoreId, page, pt, box: drawn, items, onScreen, she
 
   // Highlighting lies under everything else, as on screen. Pictures pasted earlier are drawn here, in their turn among
   // the other markings: a browser may draw a picture that is inside another picture too late or not at all.
-  const shown = items.filter((item) => !isForPlayer(item));
+  const shown = items.filter((item) => !isForPlayer(item) && !isWhiteout(item));
   const groups: Item[][] = [shown.filter(isHighlight), []];
   const pasted = new Map<number, ImageItem>();
   for (const item of shown.filter((i) => !isHighlight(i))) {
@@ -144,6 +145,8 @@ async function makePicture({ scoreId, page, pt, box: drawn, items, onScreen, she
 
   const canvas = document.createElement('canvas');
   const paper = await sheet(scoreId, page, box, scale);
+  // What is whited out is blank in the picture too: painted onto the page itself, so it lies under highlighting and all else, as on screen.
+  paintWhiteout(paper, items, box, scale);
   try {
     canvas.width = width;
     canvas.height = height + strip;

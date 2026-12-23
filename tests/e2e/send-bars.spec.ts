@@ -231,6 +231,33 @@ test.describe('on a tablet', () => {
     expect(a.stripEnd).toMatchObject({ white: 0, dark: 0 });
   });
 
+  test('what is whited out is blank in the picture, under the highlighting and the writing on it', async ({ page }) => {
+    await shareSheet(page);
+    const bars: Rect = [30, 2, 480, 270];
+    await prepare(page, 2, [
+      // Made last, and still under the rest.
+      { id: 'hl', type: 'stroke', tool: 'highlighter', color: '#ffd60a', width: 10, points: [200, 100, 240, 100, 280, 100] },
+      line('over', [80, 95, 115, 95, 150, 95]),
+      { id: 'cover', type: 'stroke', tool: 'whiteout', color: '#ffffff', width: 26, points: [60, 100, 180, 100, 300, 100] } as Item,
+    ]);
+    await turn(page, 'ArrowRight', '2');
+    await box(page, bars);
+    const file = await send(page);
+    const { px } = await layout(page, bars);
+    const picture = await look(page, file.url, {
+      blank: px([160, 92, 190, 108]),
+      written: px([85, 94, 145, 96]),
+      marked: px([205, 98, 275, 102]),
+      print: px([320, 60, 470, 140]),
+    });
+    expect(picture.areas.blank.white).toBe(picture.areas.blank.total);
+    expect(picture.areas.written.red).toBeGreaterThan(0);
+    expect(picture.areas.marked.yellow).toBeGreaterThan(0);
+    expect(picture.areas.marked.dark).toBe(0);
+    // Beside it the print is as it was.
+    expect(picture.areas.print.dark).toBeGreaterThan(0);
+  });
+
   test('a line on a hidden layer is left out, and is there once the layer shows again', async ({ page }) => {
     await shareSheet(page);
     const bars: Rect = [40, 140, 480, 270];
