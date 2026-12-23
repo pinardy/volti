@@ -21,18 +21,14 @@ export function isPdf(file: File) {
   return file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
 }
 
-/** Hand a file to the user: the share sheet on a tablet (the reliable way to save there), otherwise a download. */
-export async function saveFile(blob: Blob, name: string): Promise<boolean> {
-  const file = new File([blob], name, { type: blob.type });
-  if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) {
-    try {
-      await navigator.share({ files: [file], title: name });
-      return true;
-    } catch (error) {
-      // The share sheet was dismissed: nothing was saved.
-      if (error instanceof DOMException && error.name === 'AbortError') return false;
-    }
-  }
+/** Whether this device hands files to other apps through its share sheet: a tablet or a phone that can. */
+export const sharesFiles = (file: File) => matchMedia('(pointer: coarse)').matches && !!navigator.canShare?.({ files: [file] });
+
+/** The share sheet was dismissed, which is a choice and not a failure. */
+export const isDismissed = (error: unknown) => error instanceof DOMException && error.name === 'AbortError';
+
+/** Put a file in the browser's downloads. */
+export function download(blob: Blob, name: string) {
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
   anchor.href = url;
@@ -41,6 +37,21 @@ export async function saveFile(blob: Blob, name: string): Promise<boolean> {
   anchor.click();
   anchor.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+/** Hand a file to the user: the share sheet on a tablet (the reliable way to save there), otherwise a download. */
+export async function saveFile(blob: Blob, name: string): Promise<boolean> {
+  const file = new File([blob], name, { type: blob.type });
+  if (sharesFiles(file)) {
+    try {
+      await navigator.share({ files: [file], title: name });
+      return true;
+    } catch (error) {
+      // The share sheet was dismissed: nothing was saved.
+      if (isDismissed(error)) return false;
+    }
+  }
+  download(blob, name);
   return true;
 }
 

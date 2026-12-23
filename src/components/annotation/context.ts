@@ -2,11 +2,15 @@ import type { Dispatch, RefObject, SetStateAction } from 'react';
 import type { Box, Recognised } from '../../geometry';
 import type { Flag, Item, JumpLink, Place, Tool } from '../../types';
 
+/** The tools that draw a line where the pointer goes. */
+export type DrawTool = 'pen' | 'highlighter' | 'whiteout';
+export const isDrawTool = (tool: Tool): tool is DrawTool => tool === 'pen' || tool === 'highlighter' || tool === 'whiteout';
+
 export type Gesture =
   /** still: where the pointer last came to rest, on screen. snap: held still at the end of a shape, which made it a clean one; x and y are where the pen was then. */
-  | { kind: 'draw'; pointerId: number; points: number[]; pressure: number[] | null; width: number; still: { x: number; y: number }; snap: { shape: Recognised; x: number; y: number } | null }
-  /** byButton: started by holding the stylus side button, so letting go of it goes back to drawing. */
-  | { kind: 'erase'; pointerId: number; part: boolean; from: Item[]; working: Item[]; changed: boolean; byButton: boolean }
+  | { kind: 'draw'; tool: DrawTool; pointerId: number; points: number[]; pressure: number[] | null; width: number; still: { x: number; y: number }; snap: { shape: Recognised; x: number; y: number } | null }
+  /** byButton: started by holding the stylus side button, so letting go of it goes back to drawing. wrote: it has taken something written, so it leaves white-out alone. */
+  | { kind: 'erase'; pointerId: number; part: boolean; from: Item[]; working: Item[]; wrote: boolean; changed: boolean; byButton: boolean }
   | { kind: 'shape'; pointerId: number; x0: number; y0: number; points: number[] }
   | { kind: 'lasso'; pointerId: number; points: number[] }
   /** What the box is for: copying the bars, greying them out, or carrying them over to the next page. */
@@ -19,7 +23,7 @@ export type GestureOf<K extends Gesture['kind']> = Extract<Gesture, { kind: K }>
 
 /** The stroke being drawn. Its path is kept up to date directly, through liveRef, not through this. */
 export interface Live {
-  tool: 'pen' | 'highlighter';
+  tool: DrawTool;
   color: string;
   width: number;
   opacity: number;

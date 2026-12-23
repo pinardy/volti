@@ -1,7 +1,7 @@
 import { typed } from '../forms';
 import { useStore } from '../store';
 
-/** Asked while a protected PDF is being added. */
+/** Asked while a protected PDF is being added, or put in a score's place. */
 export function PasswordDialog() {
   const ask = useStore((s) => s.passwordAsk);
   if (!ask) return null;
@@ -34,7 +34,7 @@ export function PasswordDialog() {
         )}
         <div className="dialog-actions">
           <button className="btn" type="button" onClick={() => ask.answer(null)}>
-            Do not add
+            {ask.decline}
           </button>
           <button className="btn btn-primary" type="submit">
             Unlock

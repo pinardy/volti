@@ -2,6 +2,7 @@ import { STAMP_BY_KIND } from '../stamps';
 import { HIGHLIGHT_COLORS, INK_COLORS, MAX_CUSTOM_COLORS, MAX_RECENT_STAMPS, MEDIUM, MIN_OPACITY, isFading, isQuickTool, isSized, type FadingTool, type SizedTool } from '../tools';
 import { pageKey } from '../turning';
 import { uid, type CustomStamp, type EraserMode, type Item, type ShapeKind, type Tool } from '../types';
+import { isWhiteout } from '../whiteout';
 import type { Slice, State } from './state';
 
 /** What is remembered of the pen between visits. */
@@ -11,6 +12,11 @@ export type PenSetup = Pick<State, (typeof PEN_KEYS)[number]>;
 const QUICK_SLOTS = 3;
 /** Tools for setting a score up, put away when annotating ends. */
 const SETUP_TOOLS: Tool[] = ['cut', 'place', 'carry'];
+/**
+ * White-out is never in hand when marking starts, only once it is picked up: what it paints cannot be seen
+ * on clean paper, so a stylus that began with it would wipe out notes before anyone noticed.
+ */
+const putDown = (tool: Tool): Tool => (tool === 'whiteout' ? 'pen' : tool);
 /** Stamps offered before any have been chosen. */
 const STARTER_STAMPS = ['accent', 'breath', 'cresc', 'dim', 'sharp', 'watch'];
 /** When each stamp was last chosen in this visit. */
@@ -79,13 +85,13 @@ export interface PenSlice {
 export const penSlice: Slice<PenSlice> = (set, get, { keeper }) => {
   /**
    * Choosing a colour while markings are selected gives them that colour, in one step that undo takes back.
-   * Highlighting keeps its own colours (an ink colour would hide the notes); a copied picture, a note or a cut has none to change.
+   * Highlighting keeps its own colours (an ink colour would hide the notes); a copied picture, a note, a cut or white-out has none to change.
    */
   const recolourSelection = (color: string) => {
     const sel = get().selection;
     if (!sel) return;
     const items = get().items[pageKey(sel.scoreId, sel.page)] ?? [];
-    const dyed = items.map((i) => (!sel.ids.includes(i.id) || i.type === 'image' || i.type === 'note' || i.type === 'cut' || i.type === 'carry' || (i.type === 'stroke' && i.tool === 'highlighter') || i.color === color ? i : { ...i, color }));
+    const dyed = items.map((i) => (!sel.ids.includes(i.id) || i.type === 'image' || i.type === 'note' || i.type === 'cut' || i.type === 'carry' || (i.type === 'stroke' && i.tool === 'highlighter') || isWhiteout(i) || i.color === color ? i : { ...i, color }));
     if (dyed.some((item, n) => item !== items[n])) get().commitItems(sel.scoreId, sel.page, dyed);
   };
 
@@ -99,7 +105,7 @@ export const penSlice: Slice<PenSlice> = (set, get, { keeper }) => {
     customColors: [],
     inkSlots: INK_COLORS.slice(0, QUICK_SLOTS),
     highlightSlots: HIGHLIGHT_COLORS.slice(0, QUICK_SLOTS),
-    sizes: { pen: MEDIUM, highlighter: MEDIUM, eraser: MEDIUM, shape: MEDIUM, text: MEDIUM, stamp: MEDIUM },
+    sizes: { pen: MEDIUM, highlighter: MEDIUM, eraser: MEDIUM, shape: MEDIUM, text: MEDIUM, stamp: MEDIUM, whiteout: MEDIUM },
     opacities: { pen: 1, highlighter: 1, shape: 1 },
     stampKind: STARTER_STAMPS[0],
     recentStamps: STARTER_STAMPS,
@@ -110,7 +116,8 @@ export const penSlice: Slice<PenSlice> = (set, get, { keeper }) => {
 
     startQuickInk() {
       // The bars stay as they are, so the page does not move under the stylus.
-      set({ annotating: true, quickInk: isQuickTool(get().tool), selection: null });
+      const tool = putDown(get().tool);
+      set({ annotating: true, tool, quickInk: isQuickTool(tool), selection: null });
     },
 
     endQuickInk() {
@@ -120,7 +127,7 @@ export const penSlice: Slice<PenSlice> = (set, get, { keeper }) => {
     setAnnotating(on) {
       // Leaving keeps the bars as they are: the palette floats, so nothing else needs to move.
       // Tools for setting a score up are put away when done, so a stylus on the page writes again instead of boxing more bars.
-      const tool = !on && SETUP_TOOLS.includes(get().tool) ? 'pen' : get().tool;
+      const tool = !on && SETUP_TOOLS.includes(get().tool) ? 'pen' : putDown(get().tool);
       set({ annotating: on, tool, quickInk: false, barsVisible: on ? true : get().barsVisible, selection: null, pendingLink: on ? get().pendingLink : null });
     },
 
@@ -204,6 +211,7 @@ export const penSlice: Slice<PenSlice> = (set, get, { keeper }) => {
       if (slots(highlightSlots)) set({ highlightSlots });
       if (get().stampKind.startsWith('custom:') && !get().customStamps.some((c) => `custom:${c.id}` === get().stampKind)) set({ stampKind: 'downbow' });
       if (isQuickTool(get().lastExtra)) set({ lastExtra: 'stamp' });
+      set({ tool: putDown(get().tool) });
       if (Array.isArray(recentStamps)) {
         const exists = (kind: unknown): kind is string => typeof kind === 'string' && (kind.startsWith('custom:') ? get().customStamps.some((c) => `custom:${c.id}` === kind) : kind in STAMP_BY_KIND);
         set({ recentStamps: recentStamps.filter(exists).slice(0, MAX_RECENT_STAMPS) });

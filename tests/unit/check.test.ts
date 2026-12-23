@@ -13,6 +13,7 @@ const real: Item[] = [
   { id: 'g', type: 'note', x: 1, y: 2, size: 18, text: '' },
   { id: 'h', type: 'cut', x: 1, y: 2, w: 3, h: 4 },
   { id: 'i', type: 'carry', x: 1, y: 2, w: 3, h: 4, layer: 'teacher' },
+  { id: 'j', type: 'stroke', tool: 'whiteout', color: '#ffffff', width: 11, points: [1, 2, 3, 4], straight: true, layer: 'mine' },
 ];
 const [stroke, , , text, stamp, image, note, cut] = real;
 
@@ -49,6 +50,7 @@ describe('markings from outside', () => {
     expect(checkItems([{ ...stroke, hold: true, opacity: 'half', layer: 7, pressure: [null] }]).items).toEqual([{ ...stroke, hold: true }]);
     const [plain] = checkItems([{ ...stroke, id: undefined, color: 'url(#x)' }]).items;
     expect(plain).toMatchObject({ color: '#1f2023', id: expect.stringMatching(/./) });
+    expect(checkItems([{ ...stroke, tool: 'whiteout', color: undefined }]).items[0]).toMatchObject({ tool: 'whiteout', color: '#ffffff' });
   });
 
   it('copes with a page that is no list', () => {

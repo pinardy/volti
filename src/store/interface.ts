@@ -48,7 +48,8 @@ export interface InterfaceSlice {
   setBarsVisible(visible: boolean): void;
   setOpenNote(note: State['openNote']): void;
   setLoupe(on: boolean): void;
-  showToast(text: string, action?: ToastAction): void;
+  /** `ms` is for a message that has to stay longer (or shorter) than its length and its button would give it. */
+  showToast(text: string, action?: ToastAction, ms?: number): void;
   /** Explain why a finger left no mark, and offer to change that (a few times at most). Not for someone with a stylus: see annotation/stylus.ts. */
   hintStylusOnly(): void;
   /** A stylus is at work after all: take the offer away before the resting hand finds it. */
@@ -119,8 +120,8 @@ export const interfaceSlice: Slice<InterfaceSlice> = (set, get, { keeper }) => (
     set({ loupe });
   },
 
-  showToast(text, action) {
-    set({ toast: { text, at: Date.now(), action } });
+  showToast(text, action, ms) {
+    set({ toast: { text, at: Date.now(), action, ms } });
   },
 
   hintStylusOnly() {

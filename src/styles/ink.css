@@ -13,12 +13,34 @@
   pointer-events: none;
 }
 
+/* White-out: under the highlighting and the ink, over the printed page. */
+.ink-cover {
+  pointer-events: none;
+}
+
+/* Where the white-out is, while a tool that works on it is in hand. */
+.cover-edge {
+  fill: none;
+  stroke: #7d828b;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.75;
+}
+
+.whiteout-reach {
+  fill: #fff;
+  stroke: #7d828b;
+  stroke-width: 1.2;
+  vector-effect: non-scaling-stroke;
+}
+
 .ink-main {
   touch-action: none;
 }
 
 .ink-on.tool-pen,
 .ink-on.tool-highlighter,
+.ink-on.tool-whiteout,
 .ink-target {
   cursor: crosshair;
 }

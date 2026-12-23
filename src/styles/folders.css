@@ -360,6 +360,26 @@
   font-size: 14px;
 }
 
+/* Another PDF for the score: the button, with what it is for beside it, or below where there is no room. */
+.details-replace {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.details-replace .details-info {
+  flex: 1 1 180px;
+}
+
+.notice.replace-choice {
+  margin: 0;
+}
+
+.notice.replace-choice p {
+  flex-basis: 100%;
+}
+
 .details-form .tool-row span.delete-slot {
   margin-left: auto;
 }

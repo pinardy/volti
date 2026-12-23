@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { bounds, eraseFromStroke, hits, itemsInLasso, pathD, pointInPolygon, polylineD, recogniseShape, rotateItem, rotatePoint, shapePoints, stretchShape, unionBounds } from '../../src/geometry';
+import { bounds, eraseFromStroke, hits, itemsInLasso, pathD, pointInPolygon, polylineD, recogniseShape, rotateItem, rotatePoint, shapePoints, stretchItem, stretchShape, unionBounds } from '../../src/geometry';
 import type { Item, StrokeItem } from '../../src/types';
 
 // Nothing to measure text with here, so its width is estimated.
@@ -220,5 +220,21 @@ describe('turning a page on its side', () => {
     for (let i = 0; i < 4; i++) item = rotateItem(item, 90, ...((i % 2 ? [h, w] : [w, h]) as [number, number]));
     expect(item).toEqual(box('carry'));
     expect(rotateItem(item, 360, w, h)).toBe(item);
+  });
+});
+
+describe('stretching a marking with its page', () => {
+  it('keeps a line and a box over the same part of the page', () => {
+    expect(stretchItem(stroke([10, 20, 300, 400]), 2, 0.5)).toMatchObject({ points: [20, 10, 600, 200], width: 2 });
+    expect(stretchItem(box('carry'), 1.5, 2)).toEqual({ id: 'carry', type: 'carry', x: 150, y: 200, w: 300, h: 200 });
+  });
+  it('moves a stamp, a note and text, and sizes them by the mean of the two', () => {
+    expect(stretchItem({ id: 'p', type: 'stamp', kind: 'accent', x: 50, y: 50, size: 20, color: '#000' }, 2, 2)).toMatchObject({ x: 100, y: 100, size: 40 });
+    expect(stretchItem({ id: 'n', type: 'note', x: 50, y: 50, size: 18, text: 'slower' }, 4, 1)).toMatchObject({ x: 200, y: 50, size: 36, text: 'slower' });
+    expect(stretchItem({ id: 't', type: 'text', x: 33.33, y: 10, size: 10, color: '#000', text: 'a' }, 1.03, 0.94)).toMatchObject({ x: 34.33, y: 9.4, size: 9.84 });
+  });
+  it('keeps the pressure of a stroke, and its layer', () => {
+    const drawn = { ...stroke([0, 0, 10, 10], { pressure: [0.2, 0.8] }), layer: 'teacher' };
+    expect(stretchItem(drawn, 3, 3)).toEqual({ ...drawn, width: 6, points: [0, 0, 30, 30] });
   });
 });

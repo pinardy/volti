@@ -17,6 +17,13 @@
   background: #1a1a1a;
 }
 
+/* A faint copy cleaned up: the page's canvas carries the filter itself. Bars copied from a page and pasted are pictures
+   of a page as well, and are cleaned like the page they lie on. Inside the paper colour, so the page is cleaned first and tinted after. */
+.sheet image,
+.loupe image {
+  filter: var(--clean-up, none);
+}
+
 /* ---- Selection, lasso and snip ---- */
 .marquee {
   fill: rgba(36, 86, 201, 0.08);

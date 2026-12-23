@@ -129,6 +129,22 @@ it('shows unsaved markings on top of what comes from storage, and saves them onc
   expect(a.warn).toHaveBeenCalledTimes(1);
 });
 
+it('tells whether changes to a score are still on their way to storage', async () => {
+  await a.keeper.loadPage('s', 2);
+  expect(a.keeper.isSaving('s')).toBe(false);
+  a.mark((now) => [...now, item('a')], 2);
+  expect(a.keeper.isSaving('s')).toBe(true);
+  expect(a.keeper.isSaving('other')).toBe(false);
+  await vi.waitFor(() => expect(a.keeper.isSaving('s')).toBe(false));
+  expect(await storedIds(2)).toBe('a');
+  // Where this window is in a score is nobody's loss.
+  a.patch({ lastPage: 2 }, true);
+  expect(a.keeper.isSaving('s')).toBe(false);
+  a.patch({ name: 'Partita' });
+  expect(a.keeper.isSaving('s')).toBe(true);
+  await vi.waitFor(() => expect(a.keeper.isSaving('s')).toBe(false));
+});
+
 it('notices a write that fails only as it is finished', async () => {
   await a.keeper.loadPage('s', 1);
   const put = IDBObjectStore.prototype.put;

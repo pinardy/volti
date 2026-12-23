@@ -2,6 +2,7 @@ import { hits } from '../../geometry';
 import { nextLabel } from '../../places';
 import { MEDIUM, STAMP_SIZES, TEXT_SIZES, moveItem, scaleItem, useStore } from '../../store';
 import { uid, type Item } from '../../types';
+import { topmostAt } from '../../whiteout';
 import type { AnnotationContext, Spot } from './context';
 import { commit, tag } from './page';
 import { flagAt, linkAt, noteAt, openFlag, openNote, savePlace } from './targets';
@@ -48,7 +49,7 @@ export const handleTap = (ctx: AnnotationContext, p: Spot) => {
     return true;
   }
   if (s.tool === 'select') {
-    const hit = [...itemsRef.current].reverse().find((item) => hits(item, p.x, p.y, 5 * p.perPx));
+    const hit = topmostAt(itemsRef.current, p.x, p.y, 5 * p.perPx);
     s.setSelection(hit ? { scoreId, page, ids: [hit.id] } : null);
     return true;
   }

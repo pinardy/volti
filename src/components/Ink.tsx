@@ -1,7 +1,9 @@
-import { memo } from 'react';
+import { memo, type ReactNode } from 'react';
 import { TEXT_LINE, hasPressure, inkOutline, pathD, polygonD, polylineD } from '../geometry';
 import { STAMP_BY_KIND, stampFontCss, stampStrokeWidth } from '../stamps';
+import { PAPER_WHITE } from '../tools';
 import type { Item, StrokeItem } from '../types';
+import { isWhiteout } from '../whiteout';
 import { ErrorBoundary } from './ErrorBoundary';
 
 /**
@@ -40,6 +42,8 @@ export function warmInk(items: Item[]) {
 /** One marking, drawn in page points. */
 export const ItemView = memo(function ItemView({ item }: { item: Item }) {
   if (item.type === 'stroke') {
+    // White as the page under it is, so the page's colour (sepia, night) tints both alike. Never see-through.
+    if (item.tool === 'whiteout') return <path d={strokeD(item)} fill="none" stroke={PAPER_WHITE} strokeWidth={item.width} strokeLinecap="round" strokeLinejoin="round" />;
     if (hasPressure(item)) return <path d={strokeD(item)} fill={item.color} opacity={item.opacity} />;
     return <path d={strokeD(item)} fill="none" stroke={item.color} strokeWidth={item.width} strokeLinecap="round" strokeLinejoin="round" opacity={item.opacity} />;
   }
@@ -96,6 +100,36 @@ export const ItemView = memo(function ItemView({ item }: { item: Item }) {
 });
 
 const isHighlight = (item: Item) => item.type === 'stroke' && item.tool === 'highlighter';
+/** What is drawn in the main layer: everything but highlighting and white-out, which have layers of their own under it. */
+const isMain = (item: Item) => !isHighlight(item) && !isWhiteout(item);
+
+/**
+ * The white-out on a page, in a layer of its own under all the other markings and over the printed page.
+ * With `edge` (a width in points) it is outlined, to show where it is while it is painted, erased or moved:
+ * the outlines are drawn first and all the white on top, so that strips painted side by side show as one patch.
+ * `live` is the strip being painted: its path is among the children, under that id.
+ */
+export function CoverLayer({ items, viewBox, edge = 0, live, children }: { items: Item[]; viewBox: string; edge?: number; live?: { id: string; width: number }; children?: ReactNode }) {
+  const cover = items.filter(isWhiteout);
+  if (!cover.length && !live) return null;
+  return (
+    <svg className="ink ink-cover" viewBox={viewBox} aria-hidden="true">
+      {children}
+      {edge > 0 && (
+        <g className="cover-edge">
+          {cover.map((item) => (
+            <path key={item.id} d={strokeD(item)} strokeWidth={item.width + edge * 2} />
+          ))}
+          {live && <use href={`#${live.id}`} strokeWidth={live.width + edge * 2} />}
+        </g>
+      )}
+      {cover.map((item) => (
+        <ItemView key={item.id} item={item} />
+      ))}
+      {live && <use href={`#${live.id}`} fill="none" stroke={PAPER_WHITE} strokeWidth={live.width} strokeLinecap="round" strokeLinejoin="round" />}
+    </svg>
+  );
+}
 
 /** Read-only markings for a page, as used by the page overview. A damaged one leaves the page there without them. */
 export function StaticInk(props: { items: Item[]; w: number; h: number }) {
@@ -109,20 +143,19 @@ export function StaticInk(props: { items: Item[]; w: number; h: number }) {
 function DrawnInk({ items, w, h }: { items: Item[]; w: number; h: number }) {
   return (
     <>
+      <CoverLayer items={items} viewBox={`0 0 ${w} ${h}`} />
       <svg className="ink ink-highlight" viewBox={`0 0 ${w} ${h}`} aria-hidden="true">
         {items.filter(isHighlight).map((item) => (
           <ItemView key={item.id} item={item} />
         ))}
       </svg>
       <svg className="ink" viewBox={`0 0 ${w} ${h}`} aria-hidden="true" style={{ pointerEvents: 'none' }}>
-        {items
-          .filter((i) => !isHighlight(i))
-          .map((item) => (
-            <ItemView key={item.id} item={item} />
-          ))}
+        {items.filter(isMain).map((item) => (
+          <ItemView key={item.id} item={item} />
+        ))}
       </svg>
     </>
   );
 }
 
-export { isHighlight };
+export { isHighlight, isMain };

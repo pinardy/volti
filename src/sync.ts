@@ -312,6 +312,8 @@ export function createKeeper(host: KeeperHost) {
     saveShared: (name: 'folders' | 'customStamps', before: unknown, after: unknown) => saver.save(`value:${name}`, { before, after }),
     /** Something this window remembers for the next visit: settings, the pen, what has been dismissed. */
     saveOwn: (name: string, before: unknown, after: unknown) => saver.save(`value:${name}`, { before, after, quiet: true }),
+    /** Whether changes to a score or its pages are still waiting to be stored. */
+    isSaving: (scoreId: string) => saver.unsaved().some(([key]) => key === `score:${scoreId}` || (isPage(key) && pageOf(key).scoreId === scoreId)),
     refresh: (key: Key) => void refresh(key),
     refreshAll,
     /** Another window needs to look at something, or without a key at everything. */

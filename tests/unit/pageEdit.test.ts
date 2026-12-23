@@ -88,6 +88,14 @@ describe('what was on a page goes along with it', () => {
     expect((await items())[2]).toMatchObject([{ x: 20, y: 20 }, { x: 100, y: 200, w: 50, h: 20 }]);
   });
 
+  it('white-out as well, turned with its page and still white-out', async () => {
+    const strip: Item = { id: 'w', type: 'stroke', tool: 'whiteout', color: '#ffffff', width: 11, points: [100, 200, 300, 200], straight: true, layer: 'mine' };
+    await db.putItems('suite', 3, [strip]);
+    const [third, ...rest] = plan(3, 1, 2, 4);
+    await edit([{ ...third, rotate: 90 }, ...rest]);
+    expect((await items())[1]).toEqual([{ ...strip, id: expect.any(String), points: [H + 3 - 200, 100, H + 3 - 200, 300] }]);
+  });
+
   it('when one is duplicated, and the copy turned', async () => {
     const copy = { ...planOf(score)[2], rotate: 180 };
     await edit([...plan(1, 2, 3), copy, ...plan(4)]);

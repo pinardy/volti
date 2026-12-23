@@ -1,9 +1,9 @@
 /** All page coordinates are PDF points in the page's upright (rotated) view, origin top-left. */
 
-export type Tool = 'pen' | 'highlighter' | 'eraser' | 'shape' | 'text' | 'stamp' | 'select' | 'snip' | 'link' | 'note' | 'cut' | 'place' | 'carry';
+export type Tool = 'pen' | 'highlighter' | 'eraser' | 'shape' | 'text' | 'stamp' | 'select' | 'snip' | 'link' | 'note' | 'cut' | 'place' | 'carry' | 'whiteout';
 
 /** A key for each annotation tool, for a tablet with a keyboard. */
-export const TOOL_KEYS: Record<string, Tool> = { p: 'pen', h: 'highlighter', e: 'eraser', s: 'stamp', t: 'text', l: 'shape', v: 'select', b: 'snip', k: 'link', n: 'note', c: 'cut', m: 'place' };
+export const TOOL_KEYS: Record<string, Tool> = { p: 'pen', h: 'highlighter', e: 'eraser', s: 'stamp', t: 'text', l: 'shape', v: 'select', b: 'snip', k: 'link', n: 'note', c: 'cut', m: 'place', w: 'whiteout' };
 /** The key for a tool, as a tooltip shows it. */
 export const toolKey = (tool: Tool) => Object.keys(TOOL_KEYS).find((key) => TOOL_KEYS[key] === tool)?.toUpperCase();
 
@@ -17,7 +17,8 @@ export type Theme = 'dark' | 'light' | 'auto';
 export interface StrokeItem {
   id: string;
   type: 'stroke';
-  tool: 'pen' | 'highlighter';
+  /** White-out covers what is printed: it is drawn in the colour of the paper, whatever `color` says, under every other marking. */
+  tool: 'pen' | 'highlighter' | 'whiteout';
   color: string;
   width: number;
   /** Flat list: x0, y0, x1, y1, ... */
@@ -194,6 +195,8 @@ export interface Score {
   crop?: Crop | null;
   /** Margins for single pages, overriding `crop`. */
   pageCrops?: Record<number, Crop>;
+  /** A faint copy: its pages are shown with whiter paper and darker notes. The PDF itself stays as it is. */
+  cleanUp?: boolean;
   layers?: Layer[];
   /** Layer that new markings go on. */
   activeLayer?: string;

@@ -178,7 +178,7 @@ test.describe('on a tablet', () => {
     await expect(item(page, 'Tips')).toBeFocused();
     // Down to the paper, and along it.
     await page.keyboard.press('Home');
-    for (let n = 0; n < 7; n++) await page.keyboard.press('ArrowDown');
+    for (let n = 0; n < 8; n++) await page.keyboard.press('ArrowDown');
     await expect(menu(page).getByRole('radio', { name: 'White' })).toBeFocused();
     await page.keyboard.press('ArrowRight');
     await expect(menu(page).getByRole('radio', { name: 'Sepia' })).toBeFocused();

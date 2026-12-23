@@ -433,6 +433,18 @@ export function rotateItem<T extends Item>(item: T, deg: number, w: number, h: n
   return { ...item, x, y };
 }
 
+/**
+ * Stretch a marking with its page, which became `sx` times as wide and `sy` times as tall, so it stays
+ * over the same spot. A box is stretched like the page. What has a single size (a line's width, text,
+ * a stamp) grows by the mean of the two, so it keeps its shape.
+ */
+export function stretchItem<T extends Item>(item: T, sx: number, sy: number): T {
+  const k = Math.sqrt(sx * sy);
+  if (item.type === 'stroke') return { ...item, width: f(item.width * k), points: item.points.map((n, i) => f(n * (i % 2 ? sy : sx))) };
+  if (item.type === 'image' || item.type === 'cut' || item.type === 'carry') return { ...item, x: f(item.x * sx), y: f(item.y * sy), w: f(item.w * sx), h: f(item.h * sy) };
+  return { ...item, x: f(item.x * sx), y: f(item.y * sy), size: f(item.size * k) };
+}
+
 export function rotatePoint(x: number, y: number, deg: number, w: number, h: number): [number, number] {
   const r = ((deg % 360) + 360) % 360;
   return r === 90 ? [h - y, x] : r === 180 ? [w - x, h - y] : r === 270 ? [y, w - x] : [x, y];
