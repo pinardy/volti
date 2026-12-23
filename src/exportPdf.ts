@@ -31,7 +31,9 @@ import { saveFile } from './files';
 import { TEXT_LINE, hasPressure, inkOutline } from './geometry';
 import { loadDoc } from './pdf';
 import { STAMP_BY_KIND, stampFontCss, stampStrokeWidth } from './stamps';
+import { PAPER_WHITE } from './tools';
 import { layerOf, layersOf, scaleMarks, type Item, type Score, wholeCut } from './types';
+import { bottomUp, isWhiteout } from './whiteout';
 
 function color(hex: string) {
   const n = parseInt(hex.slice(1), 16);
@@ -137,13 +139,17 @@ export async function buildAnnotatedPdf(score: Score, range?: PageRange): Promis
 
     page.pushOperators(pushGraphicsState(), concatTransformationMatrix(d / det, -b / det, -c / det, a / det, (c * f - d * e) / det, (b * e - a * f) / det));
     const shown = scaleMarks(record.items.filter((i) => !hidden.has(layerOf(i))), score.markScale ?? 1);
-    const ordered: Item[] = [...shown.filter((i) => i.type === 'stroke' && i.tool === 'highlighter'), ...shown.filter((i) => !(i.type === 'stroke' && i.tool === 'highlighter'))];
+    // As on screen: white-out over the printed page, then the highlighting, then everything else.
+    const ordered: Item[] = bottomUp([...shown.filter((i) => i.type === 'stroke' && i.tool === 'highlighter'), ...shown.filter((i) => !(i.type === 'stroke' && i.tool === 'highlighter'))]);
     if (cut) {
       const { width, height } = (await reader.getPage(record.page)).getViewport({ scale: 1 });
       ordered.push(wholeCut(width, height));
     }
     for (const item of ordered) {
-      if (item.type === 'stroke') {
+      if (isWhiteout(item)) {
+        // Paper white and never see-through, whatever colour or opacity the marking came with.
+        page.pushOperators(pushGraphicsState(), ...strokeOps(item.points, PAPER_WHITE, item.width, !item.straight), popGraphicsState());
+      } else if (item.type === 'stroke') {
         page.pushOperators(pushGraphicsState());
         if (item.tool === 'highlighter') page.pushOperators(fade(0.55 * (item.opacity ?? 1), true));
         else if (item.opacity !== undefined) page.pushOperators(fade(item.opacity, false));

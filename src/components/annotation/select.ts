@@ -1,6 +1,7 @@
 import { hits, itemsInLasso, polylineD, unionBounds } from '../../geometry';
 import { gestureKnown, moment } from '../../hints';
 import { moveItem, scaleItem, useStore } from '../../store';
+import { topmostAt } from '../../whiteout';
 import type { AnnotationContext, Gesture, GestureOf, Spot } from './context';
 import { commit } from './page';
 
@@ -22,7 +23,7 @@ export const startSelect = (ctx: AnnotationContext, p: Spot, pointerId: number):
   if (box && p.x >= box.x0 - handle / 2 && p.x <= box.x1 + handle / 2 && p.y >= box.y0 - handle / 2 && p.y <= box.y1 + handle / 2) {
     return { kind: 'move', pointerId, ids: sel.ids, x0: p.x, y0: p.y, dx: 0, dy: 0 };
   }
-  const hit = [...itemsRef.current].reverse().find((item) => hits(item, p.x, p.y, 4 * p.perPx));
+  const hit = topmostAt(itemsRef.current, p.x, p.y, 4 * p.perPx);
   if (hit) {
     // Pressing on a marking and dragging moves it straight away.
     s.setSelection({ scoreId, page, ids: [hit.id] });

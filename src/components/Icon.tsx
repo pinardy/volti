@@ -59,6 +59,7 @@ const PATHS = {
   loupe: 'M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM15.3 15.3L20 20M10.5 7.8v5.4M7.8 10.5h5.4',
   print: 'M7 9V4h10v5M7 17H4.5V9h15v8H17M7 14h10v6H7z',
   grip: 'M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01',
+  whiteout: 'M4.5 4.5h12v5h-12zM16.5 7H20v5h-8v3M10.5 15h3v6h-3z',
 } as const;
 
 export type IconName = keyof typeof PATHS;

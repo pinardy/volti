@@ -3,7 +3,7 @@ import { polylineD } from '../geometry';
 import { STAMPS, STAMP_GROUPS, stampFontCss, type StampDef } from '../stamps';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { gestures } from '../gestures';
-import { ERASER_RADII, HIGHLIGHT_COLORS, HIGHLIGHT_WIDTHS, INK_COLORS, MIN_OPACITY, PEN_WIDTHS, SIZE_NAMES, STAMP_SIZES, TEXT_SIZES, isFading, isSized, takesColour, useStore, type FadingTool, type SizedTool } from '../store';
+import { ERASER_RADII, HIGHLIGHT_COLORS, HIGHLIGHT_WIDTHS, INK_COLORS, MIN_OPACITY, PEN_WIDTHS, SIZE_NAMES, STAMP_SIZES, TEXT_SIZES, WHITEOUT_WIDTHS, isFading, isSized, takesColour, useStore, type FadingTool, type SizedTool } from '../store';
 import { shapePoints } from '../geometry';
 import { DEFAULT_LAYER, MARK_SCALE_MAX, MARK_SCALE_MIN, layersOf, toolKey, type CustomStamp, type EraserMode, type PaletteDock, type ShapeKind, type Tool } from '../types';
 import { unionBounds } from '../geometry';
@@ -62,6 +62,7 @@ const TOOL_GROUPS: { id: string; name: string; tools: ToolDef[] }[] = [
       { tool: 'text', icon: 'text', label: 'Text' },
       { tool: 'note', icon: 'note', label: 'Note' },
       { tool: 'shape', icon: 'shape', label: 'Lines and shapes', short: 'Shapes' },
+      { tool: 'whiteout', icon: 'whiteout', label: 'White-out' },
       { tool: 'select', icon: 'lasso', label: 'Select' },
       { tool: 'snip', icon: 'snip', label: 'Copy part of the page', short: 'Copy bars' },
     ],
@@ -125,6 +126,7 @@ const HINTS: Record<Tool, string> = {
   carry: 'For a page turn with no hand free. Find a rest a little earlier and box the bars from there to the end of the page, one box for each line. They also show at the top of the next page: turn at the rest and read on.',
   place: 'Tap a rehearsal letter or the first bar of a page, and type what it is. Tap the next one straight away. Then go there by name with G, or the arrow by the page number.',
   link: 'Tap where the jump starts, for example at a repeat sign or D.S.',
+  whiteout: 'Paint over what is printed, then write on top. The PDF is not changed, and the eraser brings it back.',
 };
 
 function CustomGlyph({ stamp }: { stamp: CustomStamp }) {
@@ -164,6 +166,12 @@ function SizePreview({ tool, n, color }: { tool: SizedTool; n: number; color: st
         <path d={wave} fill="none" stroke={color} strokeWidth={PEN_WIDTHS[n] * 1.6} strokeLinecap="round" />
       ) : tool === 'highlighter' ? (
         <path d="M-14 0 H14" fill="none" stroke={color} strokeOpacity={0.75} strokeWidth={HIGHLIGHT_WIDTHS[n] * 0.75} strokeLinecap="round" />
+      ) : tool === 'whiteout' ? (
+        // A strip of paper with an edge, so that it shows on a light card as on a dark one.
+        <g fill="none" strokeLinecap="round">
+          <path d="M-13 0 H13" stroke="currentColor" strokeOpacity={0.55} strokeWidth={WHITEOUT_WIDTHS[n] * 0.75 + 2} />
+          <path d="M-13 0 H13" stroke="#fff" strokeWidth={WHITEOUT_WIDTHS[n] * 0.75} />
+        </g>
       ) : tool === 'eraser' ? (
         <circle r={Math.min(16, ERASER_RADII[n] * 0.8)} fill="none" stroke="currentColor" strokeWidth={1.5} />
       ) : tool === 'text' ? (
@@ -177,7 +185,7 @@ function SizePreview({ tool, n, color }: { tool: SizedTool; n: number; color: st
   );
 }
 
-const TOOL_NAMES: Record<SizedTool, string> = { pen: 'Pen', highlighter: 'Highlighter', eraser: 'Eraser', shape: 'Line', text: 'Text', stamp: 'Stamp' };
+const TOOL_NAMES: Record<SizedTool, string> = { pen: 'Pen', highlighter: 'Highlighter', eraser: 'Eraser', shape: 'Line', text: 'Text', stamp: 'Stamp', whiteout: 'White-out' };
 
 /**
  * A card that opens from a palette button, on the side of it that faces the page:
@@ -276,7 +284,7 @@ function SizePicker({ tool, onClose }: { tool: SizedTool; onClose(): void }) {
 
   return (
     <>
-      {tool !== 'eraser' && (
+      {takesColour(tool) && (
         <div className="size-picker-colours" role="radiogroup" aria-label="Colour">
           <Swatches colors={tool === 'highlighter' ? HIGHLIGHT_COLORS : INK_COLORS} chosen={chosen} />
         </div>

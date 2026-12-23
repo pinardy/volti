@@ -348,15 +348,11 @@
   margin-top: 10px;
 }
 
+/* Four to a row: the tools for marking the page take two rows, and those for setting up the score one. */
 .tool-tiles {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 4px;
-}
-
-/* One row, so that both groups take no more height than a single grid would. */
-.tool-tiles-setup {
   grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
 }
 
 /* A name on two lines hangs lower, rather than pushing its icon up. */

@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useState } from 'react';
+import { memo, useEffect, useId, useMemo, useState } from 'react';
 import { carriesOn } from '../carry';
 import { unionBounds } from '../geometry';
 import { moveItem, pageKey, scaleItem, useStore } from '../store';
@@ -13,13 +13,15 @@ import { onPointerCancel, onPointerDown, onPointerLeave, onPointerMove, onPointe
 import { savePlace } from './annotation/targets';
 import { commitEditor } from './annotation/text';
 import { useAnnotationContext } from './annotation/useAnnotationContext';
-import { ItemView, isHighlight } from './Ink';
+import { CoverLayer, ItemView, isHighlight, isMain } from './Ink';
 
 const NO_ITEMS: Item[] = [];
 const NO_LINKS: JumpLink[] = [];
 const NO_HIDDEN: ReadonlySet<string> = new Set();
 const NO_PLACES: Place[] = [];
 const NO_FLAGS: Flag[] = [];
+/** How wide the outline around white-out is, in CSS pixels at zoom 1. */
+const COVER_EDGE_PX = 1;
 
 interface Props {
   scoreId: string;
@@ -54,6 +56,9 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
   const annotating = useStore((s) => s.annotating);
   const tool = useStore((s) => s.tool);
   const selection = useStore((s) => (s.selection && s.selection.scoreId === scoreId && s.selection.page === page ? s.selection : null));
+  // White-out cannot be told from the paper. It is outlined while the tool in hand is one that paints it, erases it or moves it.
+  const coverEdged = useStore((s) => s.annotating && (s.tool === 'whiteout' || s.tool === 'eraser' || s.tool === 'select' || s.penErasing));
+  const liveId = useId();
 
   const [naming, setNaming] = useState(false);
   const selectedIds = selection?.ids.join();
@@ -84,8 +89,14 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
   const flashing = flash && flash.scoreId === scoreId && flash.page === page ? flash : null;
   const pendingHere = pendingLink && pendingLink.scoreId === scoreId && pendingLink.page === page ? pendingLink : null;
 
+  const liveCover = live?.tool === 'whiteout' ? live : null;
+
   return (
     <>
+      {/* White-out lies under every other marking, whichever was made first. */}
+      <CoverLayer items={shown} viewBox={viewBox} edge={coverEdged ? COVER_EDGE_PX / cssScale : 0} live={liveCover ? { id: liveId, width: liveCover.width } : undefined}>
+        {liveCover && <LiveStroke live={liveCover} pathRef={ctx.liveRef} id={liveId} />}
+      </CoverLayer>
       {/* Highlighter strokes sit in their own layer so they multiply with the page instead of covering the notes. */}
       <svg className="ink ink-highlight" viewBox={viewBox} aria-hidden="true">
         {shown.map((item) => (isHighlight(item) ? <ItemView key={item.id} item={item} /> : null))}
@@ -106,7 +117,7 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
           if (ctx.placeInput.current) e.preventDefault();
         }}
       >
-        {shown.map((item) => (isHighlight(item) ? null : <ItemView key={item.id} item={item} />))}
+        {shown.map((item) => (isMain(item) ? <ItemView key={item.id} item={item} /> : null))}
         {live?.tool === 'pen' && <LiveStroke live={live} pathRef={ctx.liveRef} />}
         {overlay && <DragOverlay overlay={overlay} />}
         {hovering && (

@@ -1,15 +1,16 @@
 import { bounds, type Box } from '../../geometry';
 import { loadDoc } from '../../pdf';
 import { pageBeside, pageKey, useStore } from '../../store';
-import { uid, type ImageItem } from '../../types';
+import { uid, type ImageItem, type Item } from '../../types';
+import { isWhiteout, paintWhiteout } from '../../whiteout';
 import type { AnnotationContext, GestureOf, Spot } from './context';
 import { commit, tag } from './page';
 
 /** A cut wider and taller than this share of the page is the whole page. */
 const WHOLE = { w: 0.75, h: 0.88 };
 
-/** Copy a rectangle of the printed page as a sharp picture. */
-async function snipPage(scoreId: string, page: number, box: Box): Promise<string> {
+/** Copy a rectangle of the printed page as a sharp picture, with what is whited out on it (among `items`) left blank. */
+async function snipPage(scoreId: string, page: number, box: Box, items: Item[]): Promise<string> {
   const pdfPage = await (await loadDoc(scoreId)).getPage(page);
   const w = box.x1 - box.x0;
   const h = box.y1 - box.y0;
@@ -19,6 +20,7 @@ async function snipPage(scoreId: string, page: number, box: Box): Promise<string
   canvas.height = Math.ceil(h * scale);
   const viewport = pdfPage.getViewport({ scale });
   await pdfPage.render({ canvas, viewport, transform: [1, 0, 0, 1, -box.x0 * scale, -box.y0 * scale] }).promise;
+  paintWhiteout(canvas, items, box, scale);
   const url = canvas.toDataURL('image/png');
   canvas.width = canvas.height = 0;
   return url;
@@ -42,12 +44,12 @@ export const finishBox = (ctx: AnnotationContext, g: GestureOf<'snip'>) => {
 const finishSnip = async ({ scoreId, page, itemsRef }: AnnotationContext, box: Box) => {
   const s = useStore.getState();
   try {
-    const src = await snipPage(scoreId, page, box);
+    const src = await snipPage(scoreId, page, box, itemsRef.current);
     const image: ImageItem = { id: uid(), type: 'image', x: box.x0, y: box.y0, w: box.x1 - box.x0, h: box.y1 - box.y0, src };
-    // Markings that sit inside the snipped area come along with it.
+    // Markings that sit inside the snipped area come along with it. White-out is in the picture already: pasted as a marking it would lie under the picture.
     const inside = itemsRef.current.filter((item) => {
       const b = bounds(item);
-      return b.x0 >= box.x0 && b.x1 <= box.x1 && b.y0 >= box.y0 && b.y1 <= box.y1;
+      return !isWhiteout(item) && b.x0 >= box.x0 && b.x1 <= box.x1 && b.y0 >= box.y0 && b.y1 <= box.y1;
     });
     s.setClipboard([image, ...inside], pageKey(scoreId, page));
     s.showToast('Copied. Go to the page where you want it and tap Paste.');

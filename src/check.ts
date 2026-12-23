@@ -1,3 +1,4 @@
+import { PAPER_WHITE } from './tools';
 import type { Bookmark, Crop, Flag, Item, JumpLink, Layer, PagePoint, Place, Score, Setlist } from './types';
 import { uid } from './types';
 
@@ -42,12 +43,16 @@ const NEEDS: Record<Item['type'], (i: Fields) => boolean> = {
   carry: (i) => isLength(i.w) && isLength(i.h),
 };
 const COLOURED = ['stroke', 'text', 'stamp'];
+/** The tools a stroke can have been made with. */
+const STROKE_TOOLS = ['pen', 'highlighter', 'whiteout'];
+/** The colour to give a stroke that came without one. */
+const STROKE_COLOURS: Record<string, string> = { highlighter: '#ffd60a', whiteout: PAPER_WHITE };
 
 function checkItem(data: unknown): Item | 'newer' | null {
   if (!isFields(data) || !isText(data.type) || !data.type) return null;
   if (!Object.hasOwn(NEEDS, data.type)) return 'newer';
   if (data.type === 'stroke') {
-    if (isText(data.tool) && data.tool !== 'pen' && data.tool !== 'highlighter') return 'newer';
+    if (isText(data.tool) && !STROKE_TOOLS.includes(data.tool)) return 'newer';
     if (!isText(data.tool)) return null;
   } else if (!isPoint(data.x) || !isPoint(data.y)) return null;
   if (!NEEDS[data.type as Item['type']](data)) return null;
@@ -60,7 +65,7 @@ function checkItem(data: unknown): Item | 'newer' | null {
   const item = without(data, drop);
   if (!isText(item.id) || !item.id) item.id = uid();
   // Export can only read colours written like this, and every version has written them so.
-  if (COLOURED.includes(data.type) && !(isText(item.color) && /^#[0-9a-f]{6}$/i.test(item.color))) item.color = item.tool === 'highlighter' ? '#ffd60a' : '#1f2023';
+  if (COLOURED.includes(data.type) && !(isText(item.color) && /^#[0-9a-f]{6}$/i.test(item.color))) item.color = STROKE_COLOURS[item.tool as string] ?? '#1f2023';
   return item as unknown as Item;
 }
 
