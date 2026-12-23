@@ -38,6 +38,14 @@ const records = [1, 2, 3, 4].map((page) => ({ page, items: [stamp(page), line(pa
 const stored = { score, records };
 
 describe('fitting a score to another PDF', () => {
+  it('keeps the play order where it still fits, and gives it up where pages are new', () => {
+    const played = { score: { ...score, playOrder: [1, 2, 3, 2, 3, 4] }, records };
+    expect(fitToPages(played, sizes(4), sizes(4), 250).score.playOrder).toEqual([1, 2, 3, 2, 3, 4]);
+    expect(fitToPages(played, sizes(4), sizes(3), 250).score.playOrder).toEqual([1, 2, 3, 2, 3]);
+    expect(fitToPages(played, sizes(4), sizes(6), 250).score).not.toHaveProperty('playOrder');
+    expect(fitToPages({ score: { ...score, playOrder: [1, 2, 4, 3] }, records }, sizes(4), sizes(2), 250).score).not.toHaveProperty('playOrder');
+  });
+
   it('changes nothing but the file when the pages are the same', () => {
     const fit = fitToPages(stored, sizes(4), sizes(4, { w: 600.2, h: 799.9 }), 250);
     expect(fit.score).toEqual({ ...score, bytes: 250, rev: 3 });
@@ -110,6 +118,13 @@ describe('what is asked first', () => {
     );
     expect(questionFor({ score: { ...score, bookmarks: [], links: [] }, records }, 3)).toContain('same page numbers. Markings on page 4 will be removed.');
     expect(questionFor({ score: { ...score, places: [], links: [] }, records: [] }, 3)).toContain('same page numbers. 1 bookmark that leads past page 3 will be removed.');
+  });
+
+  it('says so when the play order will not fit', () => {
+    const played = { score: { ...score, playOrder: [1, 2, 3, 2, 3, 4] }, records };
+    expect(questionFor(played, 6)).toBe('The new PDF has 6 pages and this score has 4. Markings stay on the same page numbers. The play order will not fit any more, so the pages will be played in the order of the PDF.');
+    expect(questionFor(played, 3)).not.toContain('play order');
+    expect(questionFor(played, 4)).toBeNull();
   });
 
   it('counts a flag or a letter as a marking on its page', () => {
@@ -209,6 +224,15 @@ describe('replacing what is stored', () => {
     expect(now.records).toEqual(before.records);
     // A revision of its own, so no picture of the new pages is taken for the old ones.
     expect(now.score).toEqual({ ...score, rev: 4 });
+  });
+
+  it('is undone with the play order it gave up', async () => {
+    const playOrder = [1, 2, 3, 2, 3, 4];
+    await db.putScore({ ...score, playOrder });
+    const swap = (await swapPdf('suite', file(2), 2, sizes(4), sizes(6)))!;
+    expect(swap.after.score).not.toHaveProperty('playOrder');
+    await swapBack('suite', swap, swap.before.file!);
+    expect((await everything()).score).toEqual({ ...score, playOrder, rev: 4 });
   });
 
   it('is undone without losing what was marked or changed in the meantime', async () => {

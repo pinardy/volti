@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { usePaper } from '../paper';
+import { orderOf, timeName, timeThrough } from '../playOrder';
 import { useStore } from '../store';
 import { Icon } from './Icon';
 import { Slider } from './Slider';
@@ -99,6 +100,7 @@ export function BottomBar() {
   const score = useStore((s) => (s.activeId ? s.scores[s.activeId] : null));
   const position = useStore((s) => (s.activeId ? s.positions[s.activeId] : null)) ?? { page: 1, half: false };
   const spread = useStore((s) => s.spread);
+  const scrolling = useStore((s) => s.settings.layout === 'scroll');
   const { turn, goTo, setPosition } = useStore.getState();
   const [scrub, setScrub] = useState<number | null>(null);
   const dragging = useRef(false);
@@ -129,6 +131,9 @@ export function BottomBar() {
   let label = `${position.page}`;
   if (spread && left + 1 <= count) label = `${left}–${left + 1}`;
   else if (position.half) label = `${position.page}½`;
+  // Where a play order brings the page more than once: which time through this is. Not where the pages scroll, in the order of the PDF.
+  const order = scrolling ? null : orderOf(score);
+  const time = order && timeThrough(order, position, spread, score.cutPages);
 
   return (
     <footer className="bottombar">
@@ -163,9 +168,10 @@ export function BottomBar() {
         />
         {scrub !== null && <ScrubPreview scoreId={scoreId} page={scrub} count={count} />}
       </div>
-      <button className="page-count" data-tip="Show all pages" aria-live="polite" aria-label={`Page ${label} of ${count}. Show all pages`} onClick={() => useStore.getState().setPanel('overview')}>
+      <button className={`page-count${time ? ' has-time' : ''}`} data-tip="Show all pages" aria-live="polite" aria-label={`Page ${label} of ${count}${time ? `, ${timeName(time.time)}` : ''}. Show all pages`} onClick={() => useStore.getState().setPanel('overview')}>
         <Icon name="grid" size={16} />
         {label} <span>of {count}</span>
+        {time && <small className="page-time">{timeName(time.time)}</small>}
       </button>
       <button className="icon-btn not-narrow" aria-label="Go to a bar or letter" aria-keyshortcuts="G" onClick={() => useStore.getState().setPanel('goto')}>
         <Icon name="goto" size={20} />

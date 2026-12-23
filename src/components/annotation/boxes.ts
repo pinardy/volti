@@ -1,6 +1,7 @@
 import { bounds, type Box } from '../../geometry';
 import { loadDoc } from '../../pdf';
 import { SEND_MS, sendBars } from '../../sendBars';
+import { orderOf, pagesAfter } from '../../playOrder';
 import { pageBeside, pageKey, useStore } from '../../store';
 import { uid, type ImageItem, type Item } from '../../types';
 import { isWhiteout, paintWhiteout } from '../../whiteout';
@@ -97,10 +98,14 @@ const finishCarry = (ctx: AnnotationContext, drawn: Box) => {
   const w = Math.min(pt.w, drawn.x1) - x;
   const h = Math.min(pt.h, drawn.y1) - y;
   if (!score || w <= 0 || h <= 0) return;
-  const next = pageBeside(page, 1, score.pageCount, score.cutPages);
-  if (next === null) return s.showToast('There is no page after this one to bring these bars to.');
+  // With a play order the next page is the next in that order, and where a repeat ends there are two.
+  const order = orderOf(score);
+  const after = order ? pagesAfter(order, page, score.cutPages) : [pageBeside(page, 1, score.pageCount, score.cutPages)].filter((p) => p !== null);
+  const [next] = after;
+  if (next === undefined) return s.showToast('There is no page after this one to bring these bars to.');
   commit(ctx, [...itemsRef.current, tag(ctx, { id: uid(), type: 'carry' as const, x, y, w, h })]);
   if (s.settings.layout === 'scroll') s.showToast('Saved. Bars brought forward show in the Turn pages layout, where there are pages to turn.');
+  else if (after.length > 1) s.showToast(`These bars now also show at the top of pages ${after.slice(0, -1).join(', ')} and ${after[after.length - 1]}, whichever comes next. Turn before you reach them.`);
   else if (s.spread && next === page + 1 && page % 2 === 1) s.showToast(`Saved. Page ${next} is beside this one now. With one page on screen, these bars show at the top of it.`);
   else s.showToast(`These bars now also show at the top of page ${next}. Turn before you reach them.`);
 };

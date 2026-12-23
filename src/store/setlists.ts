@@ -1,5 +1,5 @@
 import { releaseDoc } from '../pdf';
-import { firstPlayed } from '../turning';
+import { entry } from '../turning';
 import { uid, type Setlist } from '../types';
 import { moved } from './shared';
 import type { Slice } from './state';
@@ -70,7 +70,7 @@ export const setlistsSlice: Slice<SetlistsSlice> = (set, get, { keeper }) => {
       const before = { tabs, activeId: get().activeId, positions: get().positions };
       tabs.filter((tab) => !next.includes(tab)).forEach(releaseDoc);
       set({ tabs: next, activeId: next[0], panel: null, annotating: false, pendingLink: null, run: { order, at: 0 } });
-      next.forEach((scoreId) => get().setPosition(scoreId, { page: firstPlayed(scores[scoreId], 1), half: false }));
+      next.forEach((scoreId) => get().setPosition(scoreId, entry(scores[scoreId], 1, get().settings.layout === 'scroll')));
       // A setlist takes the place of the open tabs; offer them back if any were closed.
       if (before.tabs.some((tab) => !next.includes(tab))) {
         get().showToast(`“${setlist.name}” opened in place of your tabs.`, {

@@ -49,6 +49,14 @@ describe('putting changes onto a record', () => {
     expect(change({ scoreIds: ['a', 'b', 'z'] }, { scoreIds: ['a', 'b'] }, { scoreIds: ['a', 'b', 'a'] })).toEqual({ scoreIds: ['a', 'b', 'a', 'z'] });
     expect(change({ scoreIds: ['a', 'b', 'a'] }, { scoreIds: ['b', 'a', 'a'] }, { scoreIds: ['b', 'a'] })).toEqual({ scoreIds: ['b', 'a'] });
   });
+  it('takes a play order whole, with its repeats, in the order it was set', () => {
+    expect(change({ playOrder: [1, 2, 3, 2, 3] }, { playOrder: [1, 2, 3, 2, 3] }, { playOrder: [1, 2, 1, 2, 3] })).toEqual({ playOrder: [1, 2, 1, 2, 3] });
+    // Set in two windows: the one set last stands, and they are not mixed.
+    expect(change({ playOrder: [3, 2, 1] }, { playOrder: [1, 2, 3, 2, 3] }, { playOrder: [1, 2, 1, 2, 3] })).toEqual({ playOrder: [1, 2, 1, 2, 3] });
+    expect(change({ name: 'A' }, {}, { playOrder: [2, 1, 2] })).toEqual({ name: 'A', playOrder: [2, 1, 2] });
+    expect(change({ name: 'A', playOrder: [2, 1] }, { playOrder: [2, 1] }, { playOrder: undefined })).toEqual({ name: 'A' });
+    expect(change({ name: 'A', playOrder: [3, 1] }, { playOrder: [2, 1] }, {})).toEqual({ name: 'A' });
+  });
   it('keeps the margins of other pages', () => expect(change({ pageCrops: { 1: { top: 1 } } }, {}, { pageCrops: { 2: { top: 2 } } })).toEqual({ pageCrops: { 1: { top: 1 }, 2: { top: 2 } } }));
   it('takes a field away', () => expect(change({ crop: 1, a: 2 }, { crop: 1 }, {})).toEqual({ a: 2 }));
   it('adds a setting to settings stored before there was one, and keeps the others as stored', () =>

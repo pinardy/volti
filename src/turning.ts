@@ -1,3 +1,4 @@
+import { orderOf, stepBeside, turnedInOrder } from './playOrder';
 import type { Position, Score } from './types';
 
 export const pageKey = (scoreId: string, page: number) => `${scoreId}:${page}`;
@@ -29,8 +30,34 @@ export function turned(pos: Position, dir: 1 | -1, count: number, spread: boolea
   return at(next);
 }
 
+/** What of a score tells where a turn lands. */
+type Turned = Pick<Score, 'pageCount' | 'cutPages' | 'playOrder'>;
+
+/** Where a page turn lands in a score, by its play order if it has one (see playOrder.ts) and by the order of the PDF if not. */
+export function turnedIn(score: Turned, pos: Position, dir: 1 | -1, spread: boolean, halfTurns: boolean, carried?: (page: number) => boolean): Position | null {
+  const order = orderOf(score);
+  if (order) return turnedInOrder(order, pos, dir, spread, halfTurns, score.cutPages, carried);
+  return turned(pos, dir, score.pageCount, spread, halfTurns, score.cutPages, carried);
+}
+
 /** Where a score is entered: its first page that is played, or coming from behind its last. */
 export const firstPlayed = (score: Score, dir: 1 | -1) => (dir === 1 ? pageBeside(0, 1, score.pageCount, score.cutPages) : pageBeside(score.pageCount + 1, -1, score.pageCount, score.cutPages)) ?? 1;
+
+/** The same as a place to be at. With a play order it is the first step that is played, or the last. Not where the pages scroll (`scrolling`): there they stay in the order of the PDF. */
+export function entry(score: Score, dir: 1 | -1, scrolling = false): Position {
+  const order = scrolling ? null : orderOf(score);
+  const step = order && stepBeside(order, dir === 1 ? -1 : order.length, dir, score.cutPages);
+  if (!order || step === null) return { page: firstPlayed(score, dir), half: false };
+  return { page: order[step], half: false, step };
+}
+
+/** The very start of a piece and its very end, for the Home and End keys. */
+export function edge(score: Score, dir: 1 | -1, scrolling = false): Position {
+  const order = scrolling ? null : orderOf(score);
+  if (!order) return { page: dir === 1 ? score.pageCount : 1, half: false };
+  const step = dir === 1 ? order.length - 1 : 0;
+  return { page: order[step], half: false, step };
+}
 
 /**
  * The score that a turn past the end of this one leads to, or null when there is none that way.

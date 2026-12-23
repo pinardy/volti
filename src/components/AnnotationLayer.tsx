@@ -1,5 +1,6 @@
 import { memo, useEffect, useId, useMemo } from 'react';
 import { carriesOn } from '../carry';
+import { orderOf, pagesAfter } from '../playOrder';
 import { unionBounds } from '../geometry';
 import { canBeStamped } from '../ownStamps';
 import { moveItem, pageKey, scaleItem, useStore } from '../store';
@@ -81,7 +82,14 @@ export const AnnotationLayer = memo(function AnnotationLayer({ scoreId, page, pt
   const selBox = unionBounds(selected);
   const whole = useMemo(() => wholeCut(pt.w, pt.h), [pt.w, pt.h]);
   // Where to turn: at the first of the bars that are brought forward. Only where the next page is not on screen anyway.
-  const turnsHere = useStore((s) => s.settings.layout === 'pages' && !(s.spread && page % 2 === 1));
+  const turnsHere = useStore((s) => {
+    if (s.settings.layout !== 'pages') return false;
+    if (!(s.spread && page % 2 === 1)) return true;
+    // Unless a play order leads from this page to another than the one beside it.
+    const score = s.scores[scoreId];
+    const order = score?.playOrder ? orderOf(score) : null;
+    return !!order && pagesAfter(order, page, score.cutPages).some((next) => next !== page + 1);
+  });
   const [turnAt] = carriesOn(shown, NO_HIDDEN);
   const viewBox = `0 0 ${pt.w} ${pt.h}`;
   const flashing = flash && flash.scoreId === scoreId && flash.page === page ? flash : null;

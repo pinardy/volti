@@ -64,7 +64,10 @@ useStore.subscribe((state, previous) => {
   if (!state.ready) return;
   const { tabs, activeId, positions } = state;
   const tabsChanged = tabs !== previous.tabs || activeId !== previous.activeId;
-  if (tabsChanged || positions !== previous.positions) rememberSession({ tabs, activeId, pages: Object.fromEntries(tabs.map((id) => [id, positions[id]?.page ?? 1])) }, tabsChanged);
+  if (tabsChanged || positions !== previous.positions) {
+    const steps = Object.fromEntries(tabs.flatMap((id) => (positions[id]?.step === undefined ? [] : [[id, positions[id].step]])));
+    rememberSession({ tabs, activeId, pages: Object.fromEntries(tabs.map((id) => [id, positions[id]?.page ?? 1])), steps }, tabsChanged);
+  }
 });
 
 // What is selected belongs to the score on screen: otherwise Delete would reach a score that is out of sight.
@@ -78,7 +81,7 @@ useStore.subscribe((state, previous) => {
   if (!offered || offered !== previous.offered) return;
   const here = state.positions[offered.from];
   const before = previous.positions[offered.from];
-  if (state.activeId !== offered.from || here?.page !== before?.page || here?.half !== before?.half) withdrawOffer(useStore.setState, useStore.getState);
+  if (state.activeId !== offered.from || here?.page !== before?.page || here?.half !== before?.half || here?.step !== before?.step) withdrawOffer(useStore.setState, useStore.getState);
 });
 
 // The way back after a jump is on offer only for a while: see wayBack.ts for when it is over.

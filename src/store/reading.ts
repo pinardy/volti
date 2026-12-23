@@ -1,7 +1,8 @@
 import { carriesOn } from '../carry';
 import { scrollBus } from '../gestures';
 import { moment } from '../hints';
-import { firstPlayed, OFFER_MS, pageKey, pastEnd, scoreBeyond, turned, type PastEnd } from '../turning';
+import { MAX_STEPS, orderOf, pdfOrder, stepAt, stepBeside, toKeep } from '../playOrder';
+import { edge, entry, OFFER_MS, pageKey, pastEnd, scoreBeyond, turnedIn, type PastEnd } from '../turning';
 import { layersOf, type PagePoint, type Position } from '../types';
 import { afterJump, type WayBack } from '../wayBack';
 import type { Get, Set, Slice } from './state';
@@ -32,6 +33,8 @@ export interface ReadingSlice {
   setPosition(scoreId: string, position: Position): void;
   /** Jump to a page of the score on screen. For a page turn there is `turn`. */
   goTo(page: number): void;
+  /** Jump to the very start of the piece (-1) or to its very end, which with a play order is the end of that. */
+  goToEdge(dir: 1 | -1): void;
   /** Return to where the reader was before jumping. */
   goBack(): void;
   /** Take the offer to go back away. */
@@ -45,15 +48,17 @@ export interface ReadingSlice {
   setSpread(spread: boolean): void;
   /** Show a score's pages cleaned up (whiter paper, darker notes), or as they are. */
   setCleanUp(scoreId: string, on: boolean): void;
+  /** Set the order a score's pages are played in. The order of the PDF takes a play order away. */
+  setPlayOrder(scoreId: string, order: readonly number[]): void;
   /** Go to a page and point out a spot on it. */
   showSpot(scoreId: string, spot: PagePoint & { box?: { w: number; h: number } }): void;
 }
 
 /** Go somewhere that is not a page turn away, and keep the way back to where the reader was. */
-function jump(set: Set, get: Get, scoreId: string, page: number) {
+function jump(set: Set, get: Get, scoreId: string, to: Position) {
   const before = get();
   const was = before.positions[scoreId] ?? { page: 1, half: false };
-  before.setPosition(scoreId, { page, half: false });
+  before.setPosition(scoreId, to);
   const { scores, positions, spread } = get();
   // A score that is not on screen has no reader to bring back. Locked for a performance, a jump link is part of the piece.
   if (before.activeId !== scoreId || before.locked || !scores[scoreId]) return;
@@ -71,15 +76,29 @@ export const readingSlice: Slice<ReadingSlice> = (set, get, { saveScore }) => ({
     const score = get().scores[scoreId];
     if (!score) return;
     const page = Math.max(1, Math.min(score.pageCount, Math.round(position.page)));
-    const half = position.half && page < score.pageCount;
-    set((s) => ({ positions: { ...s.positions, [scoreId]: { page, half } } }));
+    const order = orderOf(score);
+    let next: Position = { page, half: position.half && page < score.pageCount };
+    if (order) {
+      // The same page can come more than once. Without a step that says which time, it is the one nearest to where the reader is.
+      const was = get().positions[scoreId];
+      const from = was && (stepAt(order, was) ?? was.step);
+      const step = stepAt(order, { page, step: position.step ?? from });
+      // A page the order does not have keeps the step the reader came from, to carry on near there.
+      next = { page, half: position.half && step !== null && stepBeside(order, step, 1, score.cutPages) !== null, step: step ?? from };
+    }
+    set((s) => ({ positions: { ...s.positions, [scoreId]: next } }));
     if (get().selection?.scoreId === scoreId && get().selection?.page !== page && !(get().spread && Math.abs((get().selection?.page ?? 0) - page) <= 1)) set({ selection: null });
     if (score.lastPage !== page) saveScore(scoreId, { lastPage: page }, true);
   },
 
   goTo(page) {
     const { activeId } = get();
-    if (activeId) jump(set, get, activeId, page);
+    if (activeId) jump(set, get, activeId, { page, half: false });
+  },
+
+  goToEdge(dir) {
+    const { activeId, scores, settings } = get();
+    if (activeId) jump(set, get, activeId, edge(scores[activeId], dir, settings.layout === 'scroll'));
   },
 
   goBack() {
@@ -88,7 +107,7 @@ export const readingSlice: Slice<ReadingSlice> = (set, get, { saveScore }) => ({
     set({ wayBack: null });
     const { settings, spread } = get();
     // Half a page on, as it was, only where pages still turn by halves.
-    get().setPosition(way.scoreId, { page: way.from.page, half: way.from.half && settings.halfTurns && settings.layout === 'pages' && !spread });
+    get().setPosition(way.scoreId, { ...way.from, half: way.from.half && settings.halfTurns && settings.layout === 'pages' && !spread });
   },
 
   dropWayBack() {
@@ -107,10 +126,10 @@ export const readingSlice: Slice<ReadingSlice> = (set, get, { saveScore }) => ({
     if (!get().pendingLink) get().endQuickInk();
     if (!keepBars && settings.autoHideBars && get().barsVisible && !get().annotating && !get().pendingLink) set({ barsVisible: false });
     if (settings.layout === 'scroll') return scrollBus.emit(dir, held);
-    const to = turned(positions[activeId] ?? { page: 1, half: false }, dir, scores[activeId].pageCount, spread, settings.halfTurns, scores[activeId].cutPages, carriedIn(get, activeId));
+    const to = turnedIn(scores[activeId], positions[activeId] ?? { page: 1, half: false }, dir, spread, settings.halfTurns, carriedIn(get, activeId));
     if (to) return get().setPosition(activeId, to);
 
-    // At the first or last page: carry on into the neighbouring tab.
+    // At the first or last page, or at either end of the play order: carry on into the neighbouring tab.
     get().continueTab(dir, held);
   },
 
@@ -134,7 +153,7 @@ export const readingSlice: Slice<ReadingSlice> = (set, get, { saveScore }) => ({
     set({ offered: null });
     const { run } = get();
     if (run && next.runAt !== undefined) set({ run: { ...run, at: next.runAt } });
-    get().setPosition(next.id, { page: firstPlayed(scores[next.id], dir), half: false });
+    get().setPosition(next.id, entry(scores[next.id], dir, settings.layout === 'scroll'));
     get().setActive(next.id);
     get().showToast(name);
   },
@@ -147,8 +166,16 @@ export const readingSlice: Slice<ReadingSlice> = (set, get, { saveScore }) => ({
     if (!!get().scores[scoreId]?.cleanUp !== on) saveScore(scoreId, { cleanUp: on });
   },
 
+  setPlayOrder(scoreId, order) {
+    const score = get().scores[scoreId];
+    if (!score) return;
+    const pages = order.filter((page) => Number.isInteger(page) && page >= 1 && page <= score.pageCount).slice(0, MAX_STEPS);
+    const now = orderOf(score) ?? pdfOrder(score.pageCount);
+    if (pages.length && pages.join() !== now.join()) saveScore(scoreId, { playOrder: toKeep(pages, score.pageCount) });
+  },
+
   showSpot(scoreId, spot) {
-    jump(set, get, scoreId, spot.page);
+    jump(set, get, scoreId, { page: spot.page, half: false });
     // Bars that lie over the page would cover words found near its top or bottom.
     if (spot.box && get().settings.autoHideBars) set({ barsVisible: false });
     const at = Date.now();

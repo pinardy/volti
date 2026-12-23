@@ -21,11 +21,13 @@ import { Welcome } from './components/Welcome';
 import { Loupe } from './components/Loupe';
 import { NoteCard } from './components/NoteCard';
 import { PasswordDialog } from './components/PasswordDialog';
+import { PlayOrderPanel } from './components/PlayOrderPanel';
 import { SearchPanel } from './components/SearchPanel';
 import { isPdf } from './files';
 import { startHints, toastMs } from './hints';
 import { receiveFiles } from './openWith';
 import { forgetDrawn } from './pdf';
+import { orderOf, timeName, timeThrough } from './playOrder';
 import { usePresence } from './presence';
 import { takesColour, useStore } from './store';
 import { isImporting } from './store/importing';
@@ -257,21 +259,29 @@ function PageFlash() {
   const page = useStore((s) => (s.activeId ? s.positions[s.activeId]?.page : undefined));
   const count = useStore((s) => (s.activeId ? s.scores[s.activeId]?.pageCount : undefined));
   const activeId = useStore((s) => s.activeId);
-  const [shown, setShown] = useState<{ key: string; text: string } | null>(null);
+  // With a play order the same page comes again, and a turn can lead to the page that is up already.
+  const step = useStore((s) => (s.activeId ? s.positions[s.activeId]?.step : undefined));
+  const [shown, setShown] = useState<{ key: string; text: string; time: number } | null>(null);
   const last = useRef('');
   useEffect(() => {
-    const key = `${activeId}:${page}`;
+    const key = `${activeId}:${page}:${step ?? ''}`;
     const changed = last.current !== '' && last.current !== key;
     last.current = key;
     if (!changed || !page || !count) return;
-    setShown({ key, text: `${page} / ${count}` });
+    // Which time through the page this is, where the play order brings it more than once.
+    const s = useStore.getState();
+    const score = activeId ? s.scores[activeId] : undefined;
+    const order = score && s.settings.layout === 'pages' && orderOf(score);
+    const time = (order && timeThrough(order, { page, step }, s.spread, score.cutPages)?.time) || 0;
+    setShown({ key, text: `${page} / ${count}`, time });
     const timer = setTimeout(() => setShown(null), 1700);
     return () => clearTimeout(timer);
-  }, [activeId, page, count]);
+  }, [activeId, page, step, count]);
   if (!shown) return null;
   return (
     <div key={shown.key} className="page-flash" aria-hidden="true">
       {shown.text}
+      {shown.time > 0 && <small className="page-time">{timeName(shown.time)}</small>}
     </div>
   );
 }
@@ -434,10 +444,10 @@ export default function App() {
           s.turn(-1, false, e.repeat);
           break;
         case 'Home':
-          s.goTo(1);
+          s.goToEdge(-1);
           break;
         case 'End':
-          if (s.activeId) s.goTo(s.scores[s.activeId].pageCount);
+          s.goToEdge(1);
           break;
         case ']':
           s.stepTab(1);
@@ -539,6 +549,7 @@ export default function App() {
           <FlagsPanel />
           <TipsPanel />
           <OverviewPanel />
+          <PlayOrderPanel />
           <CropPanel />
           <LayersPanel />
           {(tools.mounted || toolsBusy) && <ToolsCard closing={tools.closing} open={tools.mounted} />}
