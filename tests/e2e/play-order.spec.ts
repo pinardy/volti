@@ -552,7 +552,8 @@ test.describe('when the pages change', () => {
   async function replaceWith(page: Page, pages: number) {
     await showBars(page);
     await page.getByRole('button', { name: 'Library', exact: true }).first().click();
-    await library(page).getByRole('button', { name: 'Details of Suite', exact: true }).click();
+    await library(page).getByRole('button', { name: 'More for Suite', exact: true }).click();
+    await library(page).getByRole('menuitem', { name: /^Edit details/ }).click();
     const chooser = page.waitForEvent('filechooser');
     await library(page).getByRole('button', { name: 'Replace the PDF…' }).click();
     await (await chooser).setFiles(await scan('corrected', pages));
