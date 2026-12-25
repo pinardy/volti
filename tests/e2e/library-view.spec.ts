@@ -10,9 +10,9 @@ const NAMES = [SHORT, VIOLA, 'Brahms Symphony 2 - Violin I', 'Brahms Symphony 2 
 
 const library = (page: Page) => page.getByRole('complementary', { name: 'Library' });
 const view = (page: Page, name: 'Covers' | 'List') => library(page).getByRole('radio', { name, exact: true });
-const card = (page: Page, name: string) => library(page).locator('.cover-card', { has: page.getByRole('button', { name: `Details of ${name}`, exact: true }) });
-const row = (page: Page, name: string) => library(page).locator('.score-rows > .row', { has: page.getByRole('button', { name: `Details of ${name}`, exact: true }) });
-const details = (page: Page) => library(page).getByRole('button', { name: /^Details of / });
+const card = (page: Page, name: string) => library(page).locator('.cover-card', { has: page.getByRole('button', { name: `More for ${name}`, exact: true }) });
+const row = (page: Page, name: string) => library(page).locator('.score-rows > .row', { has: page.getByRole('button', { name: `More for ${name}`, exact: true }) });
+const details = (page: Page) => library(page).getByRole('button', { name: /^More for / });
 
 async function openLibrary(page: Page) {
   await showBars(page);
@@ -221,7 +221,8 @@ test.describe('on a tablet', () => {
     expect(await untidy(page)).toEqual([]);
 
     // The three dots lead to the same details as in the grid.
-    await row(page, SHORT).getByRole('button', { name: `Details of ${SHORT}` }).click();
+    await row(page, SHORT).getByRole('button', { name: `More for ${SHORT}` }).click();
+    await library(page).getByRole('menuitem', { name: /^Edit details/ }).click();
     await library(page).getByLabel('Title').fill('Bach Air on the G string');
     await library(page).getByLabel('Composer').fill('J. S. Bach');
     await library(page).getByLabel('Add to a new folder').fill('Strings');
@@ -293,6 +294,64 @@ test.describe('on a tablet', () => {
     await ready(page);
   });
 
+  test('the three dots open a menu by the score, which Escape and a tap elsewhere close', async ({ page }) => {
+    const menu = library(page).getByRole('menu');
+    const inScreen = async () => {
+      const box = (await menu.boundingBox())!;
+      const { width, height } = page.viewportSize()!;
+      return box.x >= 0 && box.y >= 0 && box.x + box.width <= width && box.y + box.height <= height;
+    };
+    for (const mode of ['Covers', 'List'] as const) {
+      await view(page, mode).click();
+      for (const name of [NAMES[0], NAMES.at(-1)!]) {
+        const dots = library(page).getByRole('button', { name: `More for ${name}`, exact: true });
+        await dots.scrollIntoViewIfNeeded();
+        await dots.click();
+        // Nothing is edited yet: the menu says what there is to do.
+        await expect(menu).toHaveAccessibleName(`More for ${name}`);
+        await expect(menu.getByRole('menuitem')).toHaveText([/^Edit details/, /^Replace the PDF…/, 'Delete']);
+        await expect(library(page).getByLabel('Title')).toHaveCount(0);
+        await expect(dots).toHaveAttribute('aria-expanded', 'true');
+        expect(await inScreen()).toBe(true);
+        await page.keyboard.press('Escape');
+        await expect(menu).toHaveCount(0);
+        // Escape closed the menu and not the library behind it.
+        await expect(library(page)).toBeVisible();
+      }
+    }
+
+    // A tap beside the menu closes it too, and does nothing else.
+    await details(page).first().click();
+    await expect(menu).toBeVisible();
+    await page.mouse.click(700, 900);
+    await expect(menu).toHaveCount(0);
+    await expect(library(page)).toBeVisible();
+
+    // With the keys: Enter on the dots opens it with the first row in focus, and the arrows move through it.
+    await details(page).first().focus();
+    await page.keyboard.press('Enter');
+    await expect(menu.getByRole('menuitem', { name: /^Edit details/ })).toBeFocused();
+    await page.keyboard.press('ArrowUp');
+    await expect(menu.getByRole('menuitem', { name: 'Delete' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(details(page).first()).toBeFocused();
+
+    // Delete, from the menu.
+    await details(page).first().click();
+    await menu.getByRole('menuitem', { name: 'Delete' }).click();
+    await expect(page.locator('.toast')).toContainText('Deleted');
+    await expect(details(page)).toHaveCount(NAMES.length - 1);
+  });
+
+  test('Replace the PDF in the menu asks for the file first, and opens nothing when none is chosen', async ({ page }) => {
+    const chooser = page.waitForEvent('filechooser');
+    await details(page).first().click();
+    await library(page).getByRole('menuitem', { name: /^Replace the PDF…/ }).click();
+    await (await chooser).setFiles([]);
+    await expect(library(page).getByRole('menu')).toHaveCount(0);
+    await expect(library(page).getByLabel('Title')).toHaveCount(0);
+  });
+
   test('a finger can hit the three dots of every score, and the choice of view', async ({ page }) => {
     for (const name of ['Covers', 'List'] as const) {
       await view(page, name).click();
@@ -352,6 +411,7 @@ for (const [held, viewport] of [['a tablet held upright', undefined], ['a tablet
 
       // The details of a score, in its place in the list.
       await details(page).first().click();
+      await library(page).getByRole('menuitem', { name: /^Edit details/ }).click();
       await expect(library(page).getByLabel('Title')).toBeVisible();
       expect(await untidy(page)).toEqual([]);
     });

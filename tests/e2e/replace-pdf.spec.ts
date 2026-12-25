@@ -30,7 +30,8 @@ const REPLACED = 'PDF replaced. Your markings are where they were.';
 async function openDetails(page: Page, name = 'Suite') {
   await showBars(page);
   if (!(await library(page).count())) await page.getByRole('button', { name: 'Library', exact: true }).first().click();
-  await library(page).getByRole('button', { name: `Details of ${name}`, exact: true }).click();
+  await library(page).getByRole('button', { name: `More for ${name}`, exact: true }).click();
+  await library(page).getByRole('menuitem', { name: /^Edit details/ }).click();
 }
 const closeLibrary = async (page: Page) => {
   await library(page).getByRole('button', { name: 'Close library' }).click();
@@ -161,6 +162,36 @@ test('Undo puts the old PDF back exactly', async ({ page }) => {
   await expect(strokes(page)).toHaveCount(1);
   // The chance is taken with the message.
   await expect(page.getByRole('button', { name: 'Undo' })).toHaveCount(0);
+});
+
+test('Replace the PDF in the menu of a score does it without opening the details to edit', async ({ page }) => {
+  await openScore(page, await part('Suite'));
+  const before = await everything(page);
+  /** By the three dots of the score, and not through its details. */
+  const fromMenu = async (file: MadeFile) => {
+    const chooser = page.waitForEvent('filechooser');
+    await library(page).getByRole('button', { name: 'More for Suite', exact: true }).click();
+    await library(page).getByRole('menuitem', { name: /^Replace the PDF…/ }).click();
+    await (await chooser).setFiles(file);
+  };
+  await showBars(page);
+  await page.getByRole('button', { name: 'Library', exact: true }).first().click();
+
+  // Another number of pages is asked about where the score is, and Cancel leaves everything as it was.
+  const longer = await part('Suite with coda', { pages: 6, corrected: true });
+  await fromMenu(longer);
+  await expect(question(page)).toContainText('The new PDF has 6 pages and this score has 4.');
+  await question(page).getByRole('button', { name: 'Cancel' }).click();
+  await expect(library(page).locator('.details-form')).toHaveCount(0);
+  expect(await everything(page)).toEqual(before);
+
+  // The same number of pages: replaced at once, and the score is back in its place in the library.
+  const corrected = await part('Suite corrected', { corrected: true });
+  await fromMenu(corrected);
+  await expect(toast(page)).toContainText(REPLACED);
+  await expect(library(page).locator('.details-form')).toHaveCount(0);
+  await expect(library(page).getByRole('button', { name: 'More for Suite', exact: true })).toBeVisible();
+  expect(await storedFiles(page)).toEqual([bytes(corrected)]);
 });
 
 test('a longer PDF is asked about first, and keeps every marking on its page', async ({ page }) => {

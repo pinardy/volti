@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react';
 import { create } from 'zustand';
 import { failureText } from '../failure';
+import { useBackCloses } from '../back';
 import { usePresence } from '../presence';
 import { startReorder } from '../reorder';
 import { Cover } from './Cover';
@@ -68,7 +69,11 @@ const VIEWS: { view: LibraryView; label: string; icon: IconName }[] = [
   { view: 'list', label: 'List', icon: 'contents' },
 ];
 
-function DetailsForm({ score, onDone }: { score: Score; onDone(): void }) {
+/**
+ * The details of a score. With `incoming`, it opened for a file chosen with "Replace the PDF…" in the
+ * score's menu: it shows how that goes, asks what there is to ask, and closes when it is over.
+ */
+function DetailsForm({ score, incoming, onDone }: { score: Score; incoming?: File; onDone(): void }) {
   const updateScore = useStore((s) => s.updateScore);
   const removeScore = useStore((s) => s.removeScore);
   const [name, setName] = useState(score.name);
@@ -91,18 +96,24 @@ function DetailsForm({ score, onDone }: { score: Score; onDone(): void }) {
   useEffect(() => {
     askingRef.current?.scrollIntoView({ block: 'nearest' });
   }, [asking]);
-  const replace = async () => {
-    const [file] = await pickFile('application/pdf,.pdf');
-    if (!file) return;
+  const replaceWith = async (file: File) => {
     setAsking(null);
     setReplacing(true);
     try {
       const replacement = await readReplacement(score.id, file);
-      if (replacement?.question) setAsking(replacement);
-      else await replacement?.run();
+      if (replacement?.question) {
+        setAsking(replacement);
+        return;
+      }
+      await replacement?.run();
     } finally {
       setReplacing(false);
     }
+    if (incoming) onDone();
+  };
+  const replace = async () => {
+    const [file] = await pickFile('application/pdf,.pdf');
+    if (file) await replaceWith(file);
   };
   const answer = async (replacement: Replacement) => {
     setAsking(null);
@@ -112,7 +123,16 @@ function DetailsForm({ score, onDone }: { score: Score; onDone(): void }) {
     } finally {
       setReplacing(false);
     }
+    if (incoming) onDone();
   };
+  // Once for the file this opened with, also where effects run twice.
+  const taken = useRef<File | null>(null);
+  useEffect(() => {
+    if (!incoming || taken.current === incoming) return;
+    taken.current = incoming;
+    void replaceWith(incoming);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [incoming]);
   return (
     <form
       className="details-form"
@@ -128,7 +148,8 @@ function DetailsForm({ score, onDone }: { score: Score; onDone(): void }) {
     >
       <label>
         Title
-        <input autoFocus value={name} onChange={(e) => setName(e.currentTarget.value)} />
+        {/* Not while a file is taking the score's place: on a tablet the keyboard would come up over it. */}
+        <input autoFocus={!incoming} value={name} onChange={(e) => setName(e.currentTarget.value)} />
       </label>
       <label>
         Composer
@@ -178,7 +199,7 @@ function DetailsForm({ score, onDone }: { score: Score; onDone(): void }) {
           <button className="btn btn-primary" type="button" autoFocus onClick={() => void answer(asking)}>
             Replace
           </button>
-          <button className="btn" type="button" onClick={() => setAsking(null)}>
+          <button className="btn" type="button" onClick={() => (incoming ? onDone() : setAsking(null))}>
             Cancel
           </button>
         </div>
@@ -240,29 +261,140 @@ function ago(time: number) {
 
 const pagesOf = (score: Score) => `${score.pageCount} ${score.pageCount === 1 ? 'page' : 'pages'}`;
 
+/** The menu of a score: which score, the three dots it opened from, and where on the screen it goes. */
+interface ScoreMenuAt {
+  score: Score;
+  button: HTMLButtonElement;
+  byKeyboard: boolean;
+  style: CSSProperties;
+}
+
+const MENU_WIDTH = 264;
+/** Room the menu needs under the three dots. With less, it opens above them. */
+const MENU_HEIGHT = 190;
+
+/** What the three dots of a score lead to: its details, another PDF in its place, and deleting it. */
+function ScoreMenu({ at, closing, onClose, onEdit, onReplace, onDelete }: { at: ScoreMenuAt; closing: boolean; onClose(): void; onEdit(): void; onReplace(): void; onDelete(): void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  // Opened with a key, the menu takes the focus, so the arrow keys work in it straight away.
+  useEffect(() => {
+    if (at.byKeyboard) ref.current?.querySelector<HTMLElement>('.menu-item')?.focus();
+  }, [at]);
+  // Up and down move through the menu instead of turning the page behind the library.
+  const keys = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    const items = [...e.currentTarget.querySelectorAll<HTMLElement>('.menu-item')];
+    const from = items.indexOf(e.target as HTMLElement);
+    const to = { ArrowDown: from + 1, ArrowUp: from < 0 ? items.length - 1 : from - 1, Home: 0, End: items.length - 1 }[e.key];
+    if (to === undefined) return;
+    items[(to + items.length) % items.length]?.focus();
+    e.preventDefault();
+    e.stopPropagation();
+  };
+  const name = at.score.name;
+  return (
+    <>
+      {!closing && <div className="scrim scrim-clear" onClick={onClose} />}
+      <div className={`menu score-menu${closing ? ' is-closing' : ''}`} role="menu" aria-label={`More for ${name}`} style={at.style} ref={ref} onKeyDown={keys}>
+        <button className="menu-item" role="menuitem" onClick={onEdit}>
+          <span className="menu-icon">
+            <Icon name="rename" size={20} />
+          </span>
+          <span className="menu-text">
+            Edit details
+            <small>Title, composer and folders</small>
+          </span>
+        </button>
+        <button className="menu-item" role="menuitem" onClick={onReplace}>
+          <span className="menu-icon">
+            <Icon name="upload" size={20} />
+          </span>
+          <span className="menu-text">
+            Replace the PDF…
+            <small>Your markings stay</small>
+          </span>
+        </button>
+        <button className="menu-item is-danger" role="menuitem" onClick={onDelete}>
+          <span className="menu-icon">
+            <Icon name="trash" size={20} />
+          </span>
+          <span className="menu-text">Delete</span>
+        </button>
+      </div>
+    </>
+  );
+}
+
 /**
- * Some scores, each opening its score, with its details form in place when editing. They show as covers
- * in a grid, or as a list: the grid cuts a long name after three lines, the list shows every name in full.
+ * Some scores, each opening its score, with a menu behind its three dots and its details form in place when
+ * editing. They show as covers in a grid, or as a list: the grid cuts a long name after three lines, the
+ * list shows every name in full.
  */
 function ScoreList({ list }: { list: Score[] }) {
   const tabs = useStore((s) => s.tabs);
   // Anything but a list is covers, whatever an older or a newer version stored.
   const asList = useStore((s) => s.settings.libraryView) === 'list';
-  const { openScore } = useStore.getState();
-  const [editing, setEditing] = useState<string | null>(null);
+  const { openScore, removeScore } = useStore.getState();
+  // The score whose details are open, and the file that is to take its place when they opened for that.
+  const [editing, setEditing] = useState<{ id: string; incoming?: File } | null>(null);
+  const [menu, setMenu] = useState<ScoreMenuAt | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const presence = usePresence(menuOpen, 140);
+
+  const openMenu = (score: Score, e: ReactMouseEvent<HTMLButtonElement>) => {
+    const dots = e.currentTarget.getBoundingClientRect();
+    const width = Math.min(MENU_WIDTH, innerWidth - 16);
+    // Its right edge under the dots, or its left edge where that would run off the screen.
+    const toLeft = dots.right - width >= 8;
+    const left = toLeft ? dots.right - width : Math.min(dots.left, innerWidth - width - 8);
+    const below = innerHeight - dots.bottom >= MENU_HEIGHT;
+    setMenu({
+      score,
+      button: e.currentTarget,
+      // A click made with a key has no pointer behind it.
+      byKeyboard: e.detail === 0,
+      style: {
+        left,
+        width,
+        ...(below ? { top: dots.bottom + 2 } : { bottom: innerHeight - dots.top + 2 }),
+        transformOrigin: `${below ? 'top' : 'bottom'} ${toLeft ? 'right' : 'left'}`,
+      },
+    });
+    setMenuOpen(true);
+  };
+  const closeMenu = () => setMenuOpen(false);
+  useBackCloses(menuOpen, closeMenu);
+  // Escape closes the menu before it closes the library, and the focus goes back to the three dots.
+  useEffect(() => {
+    if (!menuOpen || !menu) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.stopImmediatePropagation();
+      menu.button.focus();
+      setMenuOpen(false);
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [menuOpen, menu]);
+
+  const replace = (score: Score) => {
+    closeMenu();
+    // The file is asked for at once, while the tap still counts as one. The details open only if one is chosen.
+    void pickFile('application/pdf,.pdf').then(([file]) => file && setEditing({ id: score.id, incoming: file }));
+  };
 
   const item = (score: Score) => {
     const isOpen = tabs.includes(score.id);
     const open = `Open ${score.name}${isOpen ? ', already open' : ''}`;
+    const showing = menuOpen && menu?.score.id === score.id;
     const details = (
-      <button className="icon-btn score-more" aria-label={`Details of ${score.name}`} onClick={() => setEditing(score.id)}>
+      <button className={`icon-btn score-more${showing ? ' is-open' : ''}`} aria-label={`More for ${score.name}`} aria-haspopup="menu" aria-expanded={showing} onClick={(e) => openMenu(score, e)}>
         <Icon name="more" size={20} />
       </button>
     );
-    if (editing === score.id) {
+    if (editing?.id === score.id) {
       return (
         <li key={score.id} className={asList ? 'row is-editing' : 'cover-card is-editing'}>
-          <DetailsForm score={score} onDone={() => setEditing(null)} />
+          <DetailsForm score={score} incoming={editing.incoming} onDone={() => setEditing(null)} />
         </li>
       );
     }
@@ -299,7 +431,27 @@ function ScoreList({ list }: { list: Score[] }) {
     );
   };
 
-  return <ul className={asList ? 'rows score-rows' : 'covers'}>{list.map(item)}</ul>;
+  return (
+    <>
+      <ul className={asList ? 'rows score-rows' : 'covers'}>{list.map(item)}</ul>
+      {presence.mounted && menu && (
+        <ScoreMenu
+          at={menu}
+          closing={presence.closing}
+          onClose={closeMenu}
+          onEdit={() => {
+            closeMenu();
+            setEditing({ id: menu.score.id });
+          }}
+          onReplace={() => replace(menu.score)}
+          onDelete={() => {
+            closeMenu();
+            void removeScore(menu.score.id);
+          }}
+        />
+      )}
+    </>
+  );
 }
 
 const countOf = (n: number) => `${n} ${n === 1 ? 'score' : 'scores'}`;

@@ -48,8 +48,8 @@ test('the sample can be deleted like any score, and asked for again', async ({ p
   await openSample(page);
   await showBars(page);
   await page.getByRole('button', { name: 'Library', exact: true }).click();
-  await page.getByRole('button', { name: `Details of ${TITLE}` }).click();
-  await page.getByRole('button', { name: `Delete ${TITLE}` }).click();
+  await page.getByRole('button', { name: `More for ${TITLE}` }).click();
+  await page.getByRole('menuitem', { name: 'Delete' }).click();
   await expect(toast(page)).toContainText(`Deleted “${TITLE}”`);
   await page.getByRole('button', { name: 'Close library' }).click();
   await expect(page.getByRole('heading', { name: 'Nothing on the stand yet' })).toBeVisible();

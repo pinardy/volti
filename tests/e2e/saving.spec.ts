@@ -137,8 +137,8 @@ test('a score deleted in one window closes in the other', async ({ page, pageErr
   await openScore(page);
   const other = await another(page, pageErrors);
   await page.getByRole('button', { name: 'Library', exact: true }).first().click();
-  await page.getByRole('button', { name: /^Details of/ }).click();
-  await page.getByRole('button', { name: /^Delete/ }).click();
+  await page.getByRole('button', { name: /^More for/ }).click();
+  await page.getByRole('menuitem', { name: 'Delete' }).click();
   await expect(toast(page)).toContainText('Deleted');
   await expect(page.locator('.stage .viewer .sheet')).toHaveCount(0);
   await expect(other.locator('.stage .viewer .sheet').first()).toBeVisible();
